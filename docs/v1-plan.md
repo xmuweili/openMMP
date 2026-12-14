@@ -270,7 +270,28 @@ Two weeks of live traffic in the first app:
 - Crash-free rate does not move.
 - At least one real budget or content decision was made from openMMP, and written down.
 
-If the app runs no paid campaigns, the ad-network rows are proven with a small test budget or marked unproven. They are not counted as passed.
+### Paid test
+
+Ad-network rows are proven with a small, capped test, not assumed. The goal is to check measurement, not to grow the app.
+
+| Order | Campaign | Proves | Installs needed | Budget cap |
+|---|---|---|---|---|
+| 1 | Website to both stores, no ads | Android `utm_*` per install; what iOS cannot show | Whatever the site brings | $0 |
+| 2 | Apple Ads, search results, one country | Token exchange, campaign and keyword, receipts, agreement with RevenueCat | About 150 | $500 |
+| 3 | Meta app installs, Android only | Referrer decryption, clicks and views | About 50 | $250 |
+| 4 | Google App campaign, Android | `gclid` at first; campaign detail once the token is approved | About 50 | Set when the token arrives |
+
+The caps assume $3 to $5 per install. Published 2025 Apple Ads averages run from about $1 to $3 depending on source and category, and one app can be far from its category's average. Stop at the cap or the install count, whichever comes first.
+
+Rules for the test:
+
+- **Start only after the release with the SDK is live in the stores** and `doctor` is green in production. Installs bought earlier can't be measured.
+- **No age or gender targeting in Apple Ads.** Apple answers `attribution: false` for those campaigns, which would look like a bug.
+- **Two Apple Ads campaigns, brand and non-brand.** People searching the app's name would often have installed anyway, so the two must not be averaged.
+- **One network at a time for the first few days,** so a fault has one possible cause.
+- **Update `running_channels` the day a campaign starts.** It decides organic versus unknown.
+
+A network that misses its install count is marked unproven. It is not counted as passed.
 
 ## 9. Not in v1
 
@@ -298,5 +319,6 @@ To confirm while building:
 
 - AppsFlyer: [attribution model](https://support.appsflyer.com/hc/en-us/articles/207447053), [MCP](https://support.appsflyer.com/hc/en-us/articles/36349070304785--Closed-Beta-MCP), [AI usage report](https://www.appsflyer.com/resources/reports/ai-usage-report-2026/), [agents](https://www.appsflyer.com/products/agentic-ai), [pricing](https://www.appsflyer.com/pricing/)
 - [Singular pricing](https://www.singular.net/pricing/), [Tenjin pricing](https://tenjin.com/pricing/), [Tenjin MCP](https://tenjin.com/mcp-server/), [Airbridge pricing](https://www.airbridge.io/pricing), [Airbridge MCP](https://help.airbridge.io/en/guides/mcp), [Kochava MCP](https://www.kochava.com/product/kochava-mcp-server/), [Linkrunner](https://www.linkrunner.io/), [Linkrunner AI](https://www.linkrunner.io/ai), [Branch pricing](https://www.branch.io/pricing/), [Adapty Attribution](https://adapty.io/attribution/)
+- Apple Ads cost averages: [MobileAction 2026 benchmark report](https://www.mobileaction.co/report/apple-ads-2026-benchmark-report/cpa-search-results-ads/), [Adapty on variation within a category](https://adapty.io/blog/apple-ads-benchmarks-by-niche/)
 - SDK source: [Adjust iOS](https://github.com/adjust/ios_sdk), [Adjust Android](https://github.com/adjust/android_sdk), [AppsFlyer Flutter plugin](https://github.com/AppsFlyerSDK/appsflyer-flutter-plugin), [OpenAttribution](https://github.com/OpenAttribution/open-attribution)
 - Platform documentation: [RESOURCES.md](RESOURCES.md)

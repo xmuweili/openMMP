@@ -22,7 +22,7 @@ The design, build order and exit test are in the [v1 plan](v1-plan.md). This pag
 | 11 | MCP server and weekly brief | #11 |
 | 12 | Replay | #30 |
 | 13 | Reconcile | #31 |
-| 14 | Two weeks live | #12 |
+| 14 | Two weeks live, with the [paid test](v1-plan.md#paid-test) | #12 |
 | 15 | Google Ads, Meta event send-back | #7, #10 |
 
 Decisions needed along the way: privacy (#13) before step 6 ships, licence (#14) before anyone outside contributes.
