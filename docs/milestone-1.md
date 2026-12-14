@@ -2,66 +2,41 @@
 
 ## Goal
 
-openMMP runs inside Remodel AI, a Flutter subscription app on iOS and Android, next to its current measurement setup. After two weeks we can read installs and subscription revenue by campaign for Apple Ads, Google and Meta from openMMP, and we know where its numbers differ from the ad platforms and why.
+openMMP runs inside Remodel AI, a Flutter subscription app on iOS and Android. After two weeks of live traffic we can read installs and subscription revenue by source, open the receipt behind any of them, and explain where the numbers differ from other tools.
 
-Nothing in this milestone needs to work for a second app. It does need to be built so a second app is possible.
+The design, build order and exit test are in the [v1 plan](v1-plan.md). This page tracks what maps to which issue and what has to start early.
 
-## What is in
+## Build order and issues
 
-- A Flutter SDK that reports installs, sessions, events and identifiers.
-- A server that stores them and runs attribution.
-- Attribution for Apple Ads, Google Ads and Meta on Android.
-- An endpoint for Apple's SKAdNetwork and AdAttributionKit postbacks.
-- RevenueCat revenue joined to installs.
-- Conversions sent to Meta so its campaigns can optimise.
-- Reports as SQL views, with an MCP server for plain-language questions.
-
-## What is out
-
-Dashboard, self-hosting packaging, deep links, cost connectors, other SDKs, accounts and billing. These belong to milestones 2 and 3.
-
-## Order of work
-
-Each step is one pull request, or a small group of them. Issue numbers refer to this repository.
-
-| Step | Pull request | Issues | Depends on |
-|---|---|---|---|
-| 1 | Architecture note and stack choice | #1, #13, #14 | — |
-| 2 | Schema and migrations | #2 | 1 |
-| 3 | Ingest API | #3 | 2 |
-| 4 | Flutter SDK core | #4 | 3 |
-| 5 | Apple Ads attribution | #5 | 4 |
-| 6 | Android install referrer and Meta decryption | #6 | 4 |
-| 7 | Apple postback endpoint | #8 | 2 |
-| 8 | RevenueCat webhooks | #9 | 2 |
-| 9 | Google Ads attribution | #7 | 4, and Google's token approval |
-| 10 | Meta conversions send-back | #10 | 4 |
-| 11 | Reports and MCP server | #11 | 5, 6, 8 |
-| 12 | Ship in Remodel AI and compare | #12 | all of the above |
-
-Steps 5 to 8 can run in parallel once step 4 is done.
-
-## Start these now, because they wait on other people
-
-- **Google Ads API developer token.** Apply for Basic Access on a manager account. Step 9 is blocked until Google approves.
-- **Meta install referrer decryption key.** Copy it from the app's settings in the Meta developer dashboard.
-- **Apple postback copies.** Add the `NSAdvertisingAttributionReportEndpoint` key to the app's Info.plist in the release that carries the SDK, pointing at the openMMP domain.
-- **openmmp.io on Cloudflare.** The postback endpoint and the SDK's ingest URL should live on this domain from day one, so the domain move (#15) comes before the first app release.
-
-## Exit test
-
-For two weeks of live traffic:
-
-- Installs by campaign in openMMP against each ad platform's own report.
-- Subscription revenue by campaign in openMMP against RevenueCat totals.
-- Total installs against App Store Connect and Google Play Console.
-
-Every gap gets a written cause. The write-up is the basis for the public alpha announcement.
-
-## Risks
-
-| Risk | Effect | Fallback |
+| Step | Work | Issue |
 |---|---|---|
-| Google does not approve a developer token | No per-install Google attribution | Use `gclid` from the Play install referrer on Android and Apple postbacks on iOS |
-| Meta rejects install events from a non-partner | Meta campaigns cannot optimise on openMMP events | Keep the Meta SDK for optimisation; use openMMP for reporting |
-| Low opt-in to tracking on iOS | Few deterministic matches on iOS | Lean on Apple postbacks; this is the same for every measurement tool |
+| 1–2 | Scaffold, stack, schema and migrations | #1, #2 |
+| 3 | Decision engine with receipts | #28 |
+| 4 | Ingest API and job queue | #3 |
+| 5 | Edge Worker and Apple postbacks | #8, #15 |
+| 6 | Flutter SDK | #4 |
+| 7 | Apple Ads | #5 |
+| 8 | Play and Meta referrers | #6 |
+| 9 | RevenueCat | #9 |
+| 10 | Doctor and the agent skill | #29 |
+| 11 | MCP server and weekly brief | #11 |
+| 12 | Replay | #30 |
+| 13 | Reconcile | #31 |
+| 14 | Two weeks live | #12 |
+| 15 | Google Ads, Meta event send-back | #7, #10 |
+
+Decisions needed along the way: privacy (#13) before step 6 ships, licence (#14) before anyone outside contributes.
+
+## Start now, because these wait on other people
+
+- **openmmp.io on Cloudflare (#15).** Apple posts to the root domain, so step 5 cannot finish without it, and it must be live before the first app release.
+- **Google Ads developer token (#7).** Google decides when.
+- **Meta referrer decryption key (#6).** Copy it from the app's settings in Meta's developer dashboard. Store it on the server only.
+- **RevenueCat plan (#9).** Webhooks need the Pro plan.
+
+## In the app release that carries the SDK
+
+- `NSAdvertisingAttributionReportEndpoint` and `AttributionCopyEndpoint` set to `https://openmmp.io`.
+- `setUserId` called with the same ID RevenueCat uses.
+- One SDK in charge of Apple conversion values.
+- A remote switch that turns openMMP off without a release.
