@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+.wrangler/
+.env
+.env.*
+.claude/
+
+# Internal planning notes, kept out of the public repo
+SCOPING_REPORT.md

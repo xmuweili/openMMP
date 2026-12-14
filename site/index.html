@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openMMP: open-source mobile attribution</title>
+<meta name="description" content="openMMP is an open-source alternative to AppsFlyer. Mobile attribution at a flat cost, with the data in a database you own. In early development.">
+<meta property="og:title" content="openMMP: open-source mobile attribution">
+<meta property="og:description" content="Mobile attribution at a flat cost, with the data in a database you own. In early development.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://openmmp.io/">
+<link rel="canonical" href="https://openmmp.io/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2312261C'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23EAF1E6' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #EAF1E6;
+    --sheet: #F8FBF5;
+    --ink: #12261C;
+    --ink-soft: #40574A;
+    --rule: #B4C9B1;
+    --blue: #2438C8;
+    --stamp: #B3261E;
+    --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+    --body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 1.0625rem;
+    line-height: 1.55;
+  }
+  a { color: var(--blue); text-underline-offset: 0.18em; }
+  a:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 3px;
+  }
+  .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+
+  header.top {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 1.5rem 0;
+  }
+  .mark { font-family: var(--display); font-weight: 800; font-size: 1.25rem; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+  header.top nav a { margin-left: 1.5rem; color: var(--ink); }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    gap: 3.5rem;
+    align-items: start;
+    padding: 3rem 0 5rem;
+  }
+  h1 {
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: clamp(2.6rem, 6.2vw, 4.75rem);
+    line-height: 0.98;
+    letter-spacing: -0.035em;
+    margin: 0 0 1.5rem;
+    max-width: 11ch;
+  }
+  .lede { font-size: 1.25rem; line-height: 1.45; max-width: 34rem; margin: 0 0 2rem; color: var(--ink-soft); }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; }
+  .button {
+    display: inline-block;
+    background: var(--ink); color: var(--sheet);
+    padding: 0.85rem 1.4rem;
+    font-weight: 600; text-decoration: none;
+    border-radius: 2px;
+  }
+  .button:hover { background: var(--blue); }
+  .status {
+    display: inline-block; margin-top: 2.25rem;
+    border: 2px solid var(--stamp); color: var(--stamp);
+    padding: 0.3rem 0.7rem; font-weight: 600; font-size: 0.95rem;
+    transform: rotate(-1.5deg);
+  }
+
+  /* The bill */
+  .bill {
+    background: var(--sheet);
+    border: 1px solid var(--rule);
+    padding: 1.75rem 1.75rem 1.5rem;
+    box-shadow: 6px 6px 0 var(--rule);
+    font-variant-numeric: tabular-nums;
+  }
+  .bill h2 { font-family: var(--display); font-size: 1.35rem; font-weight: 600; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+  .bill p.note { margin: 0 0 1.5rem; color: var(--ink-soft); font-size: 0.95rem; }
+  .field { margin-bottom: 1.25rem; }
+  .field label { display: flex; justify-content: space-between; font-weight: 500; margin-bottom: 0.4rem; }
+  .field output { font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: var(--ink); }
+  .rate { display: flex; align-items: center; gap: 0.5rem; }
+  .rate input {
+    width: 6.5rem; font: inherit; font-variant-numeric: tabular-nums;
+    padding: 0.4rem 0.6rem; border: 1px solid var(--ink); background: #fff; color: var(--ink); border-radius: 2px;
+  }
+  .lines { border-top: 1px dashed var(--ink-soft); margin-top: 1.5rem; padding-top: 1rem; }
+  .line { display: flex; justify-content: space-between; padding: 0.3rem 0; }
+  .line.total {
+    border-top: 2px solid var(--ink); margin-top: 0.6rem; padding-top: 0.8rem;
+    font-family: var(--display); font-weight: 800; font-size: 1.9rem; letter-spacing: -0.02em; align-items: baseline;
+  }
+  .line.total span:first-child { font-family: var(--body); font-size: 1rem; font-weight: 600; letter-spacing: 0; }
+  .bill small { display: block; margin-top: 1rem; color: var(--ink-soft); font-size: 0.85rem; line-height: 1.4; }
+
+  section.band { border-top: 1px solid var(--rule); padding: 4rem 0; }
+  section.band h2 {
+    font-family: var(--display); font-weight: 800;
+    font-size: clamp(1.8rem, 3.4vw, 2.6rem); line-height: 1.05; letter-spacing: -0.025em;
+    margin: 0 0 2rem; max-width: 22ch;
+  }
+  .pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem 4rem; margin: 0; }
+  .pairs div { max-width: 30rem; }
+  .pairs dt { font-weight: 600; font-size: 1.15rem; margin-bottom: 0.3rem; }
+  .pairs dd { margin: 0; color: var(--ink-soft); }
+
+  table { width: 100%; border-collapse: collapse; }
+  caption { text-align: left; color: var(--ink-soft); padding-bottom: 1rem; max-width: 40rem; }
+  th, td { text-align: left; padding: 0.8rem 1rem 0.8rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  thead th { font-weight: 600; border-bottom: 2px solid var(--ink); }
+  tbody th { font-weight: 600; white-space: nowrap; }
+  .table-scroll { overflow-x: auto; }
+
+  ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; }
+  ol.steps li { counter-increment: step; border-top: 2px solid var(--ink); padding-top: 1rem; }
+  ol.steps li::before { content: counter(step); font-family: var(--display); font-weight: 800; font-size: 2.25rem; line-height: 1; display: block; margin-bottom: 0.6rem; }
+  ol.steps h3 { font-size: 1.15rem; margin: 0 0 0.4rem; }
+  ol.steps p { margin: 0; color: var(--ink-soft); }
+  ol.steps li.now::before { color: var(--stamp); }
+
+  footer { border-top: 1px solid var(--rule); padding: 2.5rem 0 4rem; color: var(--ink-soft); font-size: 0.95rem; }
+  footer p { margin: 0 0 0.5rem; max-width: 44rem; }
+
+  @media (max-width: 52rem) {
+    .hero { grid-template-columns: 1fr; gap: 2.5rem; padding: 1.5rem 0 3.5rem; }
+    .pairs { grid-template-columns: 1fr; }
+    ol.steps { grid-template-columns: 1fr; gap: 1.75rem; }
+    header.top nav a:first-child { margin-left: 0; }
+    section.band { padding: 3rem 0; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .line.total span:last-child { transition: color 0.2s; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="mark" href="/">openMMP</a>
+    <nav>
+      <a href="#roadmap">Roadmap</a>
+      <a href="https://github.com/xmuweili/openMMP">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1>Stop paying for every install you earn.</h1>
+        <p class="lede">openMMP is open-source mobile attribution: an alternative to AppsFlyer that shows which ads bring in paying users, at a cost that doesn't grow with each one, in a database you own.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/xmuweili/openMMP">Follow the build on GitHub</a>
+          <a href="#roadmap">See what ships first</a>
+        </div>
+        <div><span class="status">In early development. Not ready for production.</span></div>
+      </div>
+
+      <form class="bill" aria-labelledby="bill-title" onsubmit="return false">
+        <h2 id="bill-title">Work out your per-install bill</h2>
+        <p class="note">Put in your own numbers from your current contract.</p>
+
+        <div class="field">
+          <label for="installs">Attributed installs per month <output id="installs-out" for="installs">50,000</output></label>
+          <input type="range" id="installs" min="5000" max="500000" step="5000" value="50000">
+        </div>
+        <div class="field">
+          <label for="rate">Price per attributed install</label>
+          <div class="rate"><span aria-hidden="true">$</span><input type="number" id="rate" min="0" max="1" step="0.005" value="0.07" inputmode="decimal"></div>
+        </div>
+
+        <div class="lines" aria-live="polite">
+          <div class="line"><span>Per month</span><span id="monthly">$3,500</span></div>
+          <div class="line total"><span>Per year</span><span id="yearly">$42,000</span></div>
+        </div>
+        <small>This is arithmetic on the numbers you enter, not a quote from any vendor. Self-hosted openMMP will cost what your server costs.</small>
+      </form>
+    </div>
+
+    <section class="band" aria-labelledby="what">
+      <h2 id="what">Built around the four things teams complain about</h2>
+      <dl class="pairs">
+        <div>
+          <dt>A bill that scales with success</dt>
+          <dd>Self-host for free. A hosted cloud with flat tiers is planned for teams that would rather not run servers.</dd>
+        </div>
+        <div>
+          <dt>Data you can't get out</dt>
+          <dd>Every install, event and postback lands in an open schema in your own database. Export all of it, whenever you like.</dd>
+        </div>
+        <div>
+          <dt>Revenue that never lines up</dt>
+          <dd>Subscriptions, one-off purchases and ad revenue are joined to the campaign behind the install, including trials that convert weeks later.</dd>
+        </div>
+        <div>
+          <dt>A week of setup</dt>
+          <dd>The SDK, the SKAdNetwork schema and the deep-link files are designed to be installed by a coding agent in your repo, then checked with a test install.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="band" aria-labelledby="networks">
+      <h2 id="networks">What each ad network lets an open tool see</h2>
+      <div class="table-scroll">
+        <table>
+          <caption>Some networks share install-level data only with approved partners. This is the plan for each, stated plainly.</caption>
+          <thead>
+            <tr><th scope="col">Network</th><th scope="col">Planned support</th><th scope="col">What you get</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Apple Ads</th><td>Direct, through Apple's attribution API</td><td>Campaign and keyword for each install</td></tr>
+            <tr><th scope="row">Google Ads</th><td>Direct, through Google's app conversion API</td><td>Campaign, ad group and creative for each install</td></tr>
+            <tr><th scope="row">Meta</th><td>Android install referrer; Apple postbacks on iOS</td><td>Per install on Android, aggregated on iOS</td></tr>
+            <tr><th scope="row">Unity Ads</th><td>Server-to-server tracking links</td><td>Per install</td></tr>
+            <tr><th scope="row">TikTok, Snap</th><td>Network totals, spend and Apple postbacks</td><td>Campaign-level reporting until partner access is granted</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="band" id="roadmap" aria-labelledby="roadmap-title">
+      <h2 id="roadmap-title">Three steps to launch</h2>
+      <ol class="steps">
+        <li class="now">
+          <h3>One live app</h3>
+          <p>Flutter SDK, attribution for Apple Ads, Google and Meta, Apple postbacks and RevenueCat revenue, running in a production subscription app. In progress now.</p>
+        </li>
+        <li>
+          <h3>Public alpha</h3>
+          <p>One-command self-hosting, cost connectors, deep links, a migration path from AppsFlyer, and documentation.</p>
+        </li>
+        <li>
+          <h3>Hosted cloud</h3>
+          <p>Accounts, flat-tier billing and managed connections to ad networks.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <p>openMMP is an independent open-source project. <a href="https://github.com/xmuweili/openMMP">Source and issues on GitHub</a>.</p>
+    <p>AppsFlyer is a trademark of its owner. openMMP is not affiliated with or endorsed by AppsFlyer.</p>
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var installs = document.getElementById('installs');
+    var rate = document.getElementById('rate');
+    var out = document.getElementById('installs-out');
+    var monthly = document.getElementById('monthly');
+    var yearly = document.getElementById('yearly');
+    var money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    var count = new Intl.NumberFormat('en-US');
+    function update() {
+      var n = Number(installs.value) || 0;
+      var r = Math.max(0, Number(rate.value) || 0);
+      out.textContent = count.format(n);
+      monthly.textContent = money.format(n * r);
+      yearly.textContent = money.format(n * r * 12);
+    }
+    installs.addEventListener('input', update);
+    rate.addEventListener('input', update);
+    update();
+  })();
+</script>
+</body>
+</html>
