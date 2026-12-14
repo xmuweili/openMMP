@@ -4,7 +4,9 @@ Researched December 2026 from public documentation and open-source SDKs. Vendor 
 
 ## 1. What v1 is for
 
-**Every attribution number comes with its receipt.** openMMP says where an install came from, shows the evidence, lets you change the rules and see what would have been different, and says "unknown" when nobody can know.
+**See which traffic makes money**: ads, search, your website, social, and each page and page version on it. openMMP follows installs through to revenue.
+
+**Every number comes with its receipt.** openMMP says where an install came from, shows the evidence, lets you change the rules and see what would have been different, and says "unknown" when nobody can know.
 
 A person or an AI agent should be able to ask *"where should the next $1,000 go, and how sure are you?"* and check the answer.
 
@@ -37,7 +39,7 @@ What we did not find described on any page we read:
 
 Absence from a page is not proof a product lacks something. The structural point is stronger: receipts and replay need open rules and open raw data, and those are what closed vendors charge for or keep private.
 
-## 3. The five v1 features
+## 3. Five features that set it apart
 
 ### Receipts
 
@@ -74,7 +76,7 @@ windows:
   view: 1d
   apple_ads_click: 30d
 priority: [click, view]      # then most recent
-sources: [apple_adservices, meta_referrer, play_referrer, google_ads_api, openmmp_link]
+sources: [apple_adservices, meta_referrer, play_referrer, google_ads_api, web_click]
 running_channels: [apple_ads, website]   # decides organic versus unknown
 ```
 
@@ -105,7 +107,52 @@ Approval happens in the CLI or by merging the config change, never through MCP, 
 
 Ships with one prompt, **weekly brief**: what changed, what to scale, hold or stop, how strong the evidence is, and whether last week's advice worked. AppsFlyer reports a weekly performance report is the most common agent its customers set up, so this is the proven habit to start from.
 
-## 4. What we learned from existing SDKs
+## 4. Web-to-app attribution
+
+Paid ads are one source of installs. For many apps the larger one is their own website: blog posts, landing pages, SEO and answers from AI assistants. Those teams can't see which page, or which version of a page, brings in paying users. openMMP treats the website as a channel with the same receipts as an ad network.
+
+### The question it answers
+
+*Which page, and which version of it, produced the most app revenue in the last 30 days?* The answer comes with how many installs were measured individually, how many are known only as Apple totals, and how many are unknown.
+
+### Pieces
+
+- **Web script.** A small first-party script (a few KB, no third-party cookies). On each page view it records page, page version, traffic source (referrer and `utm_*`) and landing time. When someone taps an app-store link it creates a **click ID** and adds it to the link. The site decides versions; the script only records them.
+- **Click endpoint.** Stores each click: page, version, source, store and time. It can also redirect a short link so plain links in emails and social posts get a click ID too.
+- **SDK.** On first open it reads whatever click evidence the platform gives (below) and sends it as a `web_click` signal. The decision engine treats it like any other source, so web installs get receipts and replay as well.
+- **Report.** Clicks, installs, trials and revenue by page, version and source, with the measured, totals-only and unknown shares kept separate.
+
+### Android: per install
+
+The Play Store link carries the click ID in `referrer=`, and the Play install referrer returns it on first open. Exact, no permission needed. It covers a click up to 90 days before install, the referrer's limit.
+
+### iOS: several methods, none of them fingerprinting
+
+The App Store passes nothing from a web page into the app. Some tools match first opens to recent web visits by IP address and browser details. **openMMP will not.** Apple's developer agreement says apps may not "derive data from a device for the purpose of uniquely identifying it", lists browser configuration and network connection as examples, and allows no exception for tracking consent. Apps using such SDKs can be rejected. That is a risk to every customer's app.
+
+What works instead, best first:
+
+| Method | How | Coverage | Exact? |
+|---|---|---|---|
+| **App Store campaign tokens** | The web script writes page and version into the `ct=` token Apple already supports, up to 100 characters. Apple reports downloads, sales and subscriptions per token. openMMP imports them | All iOS installs from the site, as totals | Totals only. Apple counts first downloads within 24 hours of the click, and hides small groups (fewer than 5) |
+| **Account link** | The visitor signs in on the website, then in the app with the same account | Visitors who sign in on the web | Yes |
+| **Paste to continue** | The tapped link copies a code; on first open the app offers a "Continue where you left off" button using Apple's paste control | Visitors who tap it | Yes, with the user's own tap |
+| **Custom product page per version** | Each tested page version links to its own App Store custom product page | Up to 70 versions | Totals per page from Apple. Apple also allows a deep link per page on iOS 18; whether it reaches a fresh install is unconfirmed |
+| **Universal link for returning visitors** | If the app is already installed, the link opens it with the click ID | Re-engagement only | Yes |
+
+The report joins these honestly: the exact methods give per-install receipts and revenue; Apple's campaign totals give the full count per page; the difference is shown as "known only in total". If a modelled split of that difference is ever added, it will be labelled modelled and kept out of per-install data.
+
+### What Apple's totals give without any SDK
+
+Because the campaign-token method needs only the web script and Apple's reports, a site can see downloads and revenue by page version on iOS before the app ships the SDK. That is the quickest useful step for the first app.
+
+### Privacy
+
+- The web script stores a first-party ID only after the visitor accepts analytics where consent is required.
+- Click IDs are random and carry no personal data.
+- First-party linking of your own site and your own app is not "tracking" by Apple's definition, which covers other companies' apps, sites and data. That is our reading, not an Apple statement, so it goes into the privacy review (#13).
+
+## 5. What we learned from existing SDKs
 
 Read: parts of Adjust's iOS and Android SDKs, the AppsFlyer Flutter plugin and OpenAttribution's layout. AppsFlyer's native SDK is closed, so only its plugin surface was read. We take ideas, not code.
 
@@ -152,14 +199,14 @@ Rules the SDK keeps:
 
 Native code is Swift and Kotlin under a thin Dart layer, so standalone SDKs can be split out in M2.
 
-## 5. How each source works
+## 6. How each source works
 
 | Source | Flow | Details that bite |
 |---|---|---|
 | Apple Ads | SDK gets a token, server posts it to Apple | Token lasts 24 hours. 404 can mean "too soon": retry three times, five seconds apart. Clicks up to 30 days, views within 24 hours |
 | Google Play referrer | SDK reads it once on first launch | Available for 90 days. Holds `gclid` and `utm_*` |
 | Meta referrer | SDK reads Meta's providers; server decrypts | AES-256-GCM with the app's key. `is_ct` 1 is a click, 0 a view. The key never ships in the app |
-| Website and links | `utm_*` or an openMMP link ID in the Play referrer | Per install on Android. On iOS the App Store passes nothing, so only Apple's campaign totals exist |
+| Website and links | Click ID from the web script | Per install on Android; on iOS see section 4 |
 | Google Ads API | Server asks Google per event | Needs a developer token Google must approve |
 | Apple postbacks | Apple posts to our domain | See below |
 | RevenueCat | Webhook, joined on user ID | Delivered at least once, so dedupe on event `id`. Five retries over about 80 minutes. Needs RevenueCat's Pro plan. Check `aliases` as well as the current ID |
@@ -183,7 +230,7 @@ So the domain that serves the landing page must also answer these two paths. `ap
 
 Postbacks are anonymous. They are reported next to per-install results and never added to them.
 
-## 6. Architecture
+## 7. Architecture
 
 ```
  app ── SDK ──────────────► server ──► Postgres
@@ -234,7 +281,7 @@ site/  docs/
 - No fingerprinting and no probabilistic matching.
 - Deleting an install removes its identifiers, events, signals and decisions. Revenue records stay without a link to the device, which needs a legal check before M2.
 
-## 7. Build order
+## 8. Build order
 
 Each step is one pull request that can be reviewed alone. Sizes are rough: S about a day, M two to three days, L about a week, for one person working with a coding agent.
 
@@ -253,14 +300,17 @@ Each step is one pull request that can be reviewed alone. Sizes are rough: S abo
 | 11 | MCP server | M | Every tool answers; write attempts and cross-app reads fail |
 | 12 | `replay` | S | Preview matches a full recompute exactly |
 | 13 | `reconcile` with Apple Ads, App Store and RevenueCat totals | M | Seeded gaps are sorted into the right causes |
-| 14 | First app, two weeks live | — | Exit test below |
-| 15 | Google Ads source, Meta event send-back | M | Starts when Google approves and Meta campaigns run |
+| 14 | Web script, click endpoint and Apple campaign-token import | M | Revenue by page version from Apple's totals, before any app release |
+| 15 | Web click signals in the SDK: referrer, paste, account link | M | A test click on Android and one by paste on iOS each produce a receipt |
+| 16 | Report by page, version and source | S | Measured, totals-only and unknown shares add up to Apple's count |
+| 17 | First app, two weeks live | — | Exit test below |
+| 18 | Google Ads source, Meta event send-back | M | Starts when Google approves and Meta campaigns run |
 
-Steps 3 and 4 can run side by side after 2. Steps 7, 8 and 9 can run side by side after 6. Roughly five to seven weeks to step 13, then two weeks live.
+Steps 3 and 4 can run side by side after 2. Steps 7, 8 and 9 can run side by side after 6. Step 14 needs only the schema and the server, so it can start right after step 4. Roughly seven to nine weeks to step 16, then two weeks live.
 
-**First useful moment: step 9.** From then on the first app can see revenue by source.
+**First useful moment: step 14.** The first app sees revenue by page version from Apple's totals before the SDK ships. Step 9 adds per-install revenue.
 
-## 8. Exit test for M1
+## 9. Exit test for M1
 
 Two weeks of live traffic in the first app:
 
@@ -268,6 +318,7 @@ Two weeks of live traffic in the first app:
 - Apple Ads results agree with RevenueCat's own Apple Ads attribution on at least 95% of installs both saw, and every mismatch has a receipt.
 - RevenueCat revenue matches within 1%, with the share that cannot be linked to an install stated.
 - Crash-free rate does not move.
+- Revenue by page version is available for the website, and the measured share on iOS is stated.
 - At least one real budget or content decision was made from openMMP, and written down.
 
 ### Paid test
@@ -293,13 +344,13 @@ Rules for the test:
 
 A network that misses its install count is marked unproven. It is not counted as passed.
 
-## 9. Not in v1
+## 10. Not in v1
 
-Dashboard, deep links, deferred deep links, cost connectors, audiences, fraud scoring, other SDKs, accounts, billing, automatic budget changes.
+Dashboard, deferred deep links beyond carrying a click ID, an A/B testing tool (the site picks versions; openMMP measures them), modelled matching, cost connectors, audiences, fraud scoring, other SDKs, accounts, billing, automatic budget changes.
 
 Budget changes come later on purpose: an agent should earn that by having its past advice checked first. Proposals and the weekly brief start that record.
 
-## 10. Risks and open questions
+## 11. Risks and open questions
 
 | Risk | Plan |
 |---|---|
@@ -307,6 +358,8 @@ Budget changes come later on purpose: an agent should earn that by having its pa
 | Mostly "unknown" on iOS | True for everyone. Say it plainly and show how Apple's totals narrow it |
 | SQL through MCP leaks or overloads | Read-only role, row-level security, time and row limits, tests that try to break out |
 | SDK key abuse | Rate limits and anomaly flags now, signing later |
+| iOS web installs are mostly totals-only | Expected. Push the exact methods (account link, paste) where they fit, and show the split rather than hide it |
+| Page versions get too little traffic to compare | The report says when a difference is within noise, and how many more installs would settle it |
 | Google refuses a developer token | `gclid` still shows that an Android install came from a Google ad, though not which campaign |
 
 To confirm while building:
@@ -314,11 +367,16 @@ To confirm while building:
 - Whether one conversion-value call covers both Apple frameworks. Apple says SKAdNetwork calls are mirrored, and also says to call both.
 - Whether Firebase Analytics registers with SKAdNetwork by itself, which would conflict. Its data-collection page doesn't say.
 - The exact string format of Meta's referrer, which its docs leave undefined.
+- Which fields the App Store Analytics API exports per campaign token, and how late.
+- Whether a custom product page's deep link reaches the app on a first install.
+- Whether checking the pasteboard for a code, before the user taps, triggers Apple's paste prompt.
 
 ## Sources
 
 - AppsFlyer: [attribution model](https://support.appsflyer.com/hc/en-us/articles/207447053), [MCP](https://support.appsflyer.com/hc/en-us/articles/36349070304785--Closed-Beta-MCP), [AI usage report](https://www.appsflyer.com/resources/reports/ai-usage-report-2026/), [agents](https://www.appsflyer.com/products/agentic-ai), [pricing](https://www.appsflyer.com/pricing/)
 - [Singular pricing](https://www.singular.net/pricing/), [Tenjin pricing](https://tenjin.com/pricing/), [Tenjin MCP](https://tenjin.com/mcp-server/), [Airbridge pricing](https://www.airbridge.io/pricing), [Airbridge MCP](https://help.airbridge.io/en/guides/mcp), [Kochava MCP](https://www.kochava.com/product/kochava-mcp-server/), [Linkrunner](https://www.linkrunner.io/), [Linkrunner AI](https://www.linkrunner.io/ai), [Branch pricing](https://www.branch.io/pricing/), [Adapty Attribution](https://adapty.io/attribution/)
+- Apple: [user privacy and data use](https://developer.apple.com/app-store/user-privacy-and-data-use/), [campaign links](https://developer.apple.com/help/app-store-connect/view-app-analytics/manage-campaigns), [custom product pages](https://developer.apple.com/app-store/custom-product-pages/), [ad attribution](https://developer.apple.com/app-store/ad-attribution/)
+- [Branch NativeLink (pasteboard-based deferred linking)](https://help.branch.io/developers-hub/docs/ios-advanced-features)
 - Apple Ads cost averages: [MobileAction 2026 benchmark report](https://www.mobileaction.co/report/apple-ads-2026-benchmark-report/cpa-search-results-ads/), [Adapty on variation within a category](https://adapty.io/blog/apple-ads-benchmarks-by-niche/)
 - SDK source: [Adjust iOS](https://github.com/adjust/ios_sdk), [Adjust Android](https://github.com/adjust/android_sdk), [AppsFlyer Flutter plugin](https://github.com/AppsFlyerSDK/appsflyer-flutter-plugin), [OpenAttribution](https://github.com/OpenAttribution/open-attribution)
 - Platform documentation: [RESOURCES.md](RESOURCES.md)

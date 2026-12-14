@@ -89,7 +89,8 @@ create table signals (
   install_id   uuid not null,
   source       text not null check (source in
                  ('apple_adservices','play_referrer','meta_referrer',
-                  'google_ads_api','openmmp_link')),
+                  'google_ads_api','web_click')),
+  method       text,                        -- for web_click: referrer, paste, account, link
   status       text not null check (status in ('match','no_match','error')),
   engagement   text check (engagement in ('click','view')),
   engaged_at   timestamptz,
@@ -105,6 +106,38 @@ create table signals (
   foreign key (app_id, install_id) references installs (app_id, install_id) on delete cascade
 );
 create index on signals (install_id);
+
+-- Web-to-app ---------------------------------------------------------------
+
+create table web_page_views (
+  app_id        uuid not null references apps,
+  view_id       uuid not null,
+  visitor_id    uuid,                       -- first-party, only with consent
+  page          text not null,              -- path, without query string
+  page_version  text,                       -- set by the site, e.g. "hero-b"
+  source        text,                       -- search, ai_assistant, social, direct...
+  referrer_host text,
+  utm           jsonb not null default '{}',
+  viewed_at     timestamptz not null,
+  primary key (app_id, view_id)
+);
+create index on web_page_views (app_id, page, viewed_at);
+
+create table web_clicks (
+  app_id        uuid not null references apps,
+  click_id      text not null,              -- random, carried to the store link
+  view_id       uuid,
+  page          text not null,
+  page_version  text,
+  source        text,
+  cta           text,                       -- which button or link
+  store         text not null check (store in ('app_store','play_store','web_app')),
+  campaign_token text,                      -- the ct= value given to Apple
+  clicked_at    timestamptz not null,
+  primary key (app_id, click_id),
+  foreign key (app_id, view_id) references web_page_views (app_id, view_id)
+);
+create index on web_clicks (app_id, campaign_token);
 
 -- Apple postbacks are anonymous: there is deliberately no install_id here.
 create table apple_postbacks (
@@ -145,7 +178,7 @@ create index on revenue_events (app_id, user_id);
 -- Totals reported by others, for reconciliation. Never added to our own.
 create table reported_totals (
   app_id       uuid not null references apps,
-  reporter     text not null,               -- apple_ads, google_ads, app_store...
+  reporter     text not null,               -- apple_ads, app_store_campaign, google_ads...
   day          date not null,
   campaign_id  text not null default '',
   metric       text not null check (metric in ('installs','spend','revenue')),

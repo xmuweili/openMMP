@@ -2,7 +2,7 @@
 
 ## Goal
 
-openMMP runs inside Remodel AI, a Flutter subscription app on iOS and Android. After two weeks of live traffic we can read installs and subscription revenue by source, open the receipt behind any of them, and explain where the numbers differ from other tools.
+openMMP runs inside Remodel AI, a Flutter subscription app on iOS and Android whose website is a main source of installs. After two weeks of live traffic we can read installs and subscription revenue by source, including each website page and page version, open the receipt behind any of them, and explain where the numbers differ from other tools.
 
 The design, build order and exit test are in the [v1 plan](v1-plan.md). This page tracks what maps to which issue and what has to start early.
 
@@ -22,8 +22,11 @@ The design, build order and exit test are in the [v1 plan](v1-plan.md). This pag
 | 11 | MCP server and weekly brief | #11 |
 | 12 | Replay | #30 |
 | 13 | Reconcile | #31 |
-| 14 | Two weeks live, with the [paid test](v1-plan.md#paid-test) | #12 |
-| 15 | Google Ads, Meta event send-back | #7, #10 |
+| 14 | Web script, click endpoint, Apple campaign-token import | #33 |
+| 15 | Web click signals in the SDK | #33 |
+| 16 | Report by page, version and source | #33 |
+| 17 | Two weeks live, with the [paid test](v1-plan.md#paid-test) | #12 |
+| 18 | Google Ads, Meta event send-back | #7, #10 |
 
 Decisions needed along the way: privacy (#13) before step 6 ships, licence (#14) before anyone outside contributes.
 
