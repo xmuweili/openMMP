@@ -130,7 +130,7 @@ The Play Store link carries the click ID in `referrer=`, and the Play install re
 
 The App Store passes nothing from a web page into the app. Some tools match first opens to recent web visits by IP address and browser details. **openMMP will not.** Apple's developer agreement says apps may not "derive data from a device for the purpose of uniquely identifying it", lists browser configuration and network connection as examples, and allows no exception for tracking consent. Apps using such SDKs can be rejected. That is a risk to every customer's app.
 
-What works instead, best first:
+What works instead. **Decided: v1 ships all of these** (Apple's totals, account link, paste to continue, and a custom product page per version):
 
 | Method | How | Coverage | Exact? |
 |---|---|---|---|
