@@ -242,6 +242,16 @@ class Client {
 
   // Sending -------------------------------------------------------------------
 
+  /// Stops sending and waits for what is being written.
+  @visibleForTesting
+  Future<void> close() async {
+    await _last;
+    _timer?.cancel();
+    await _sending;
+    _timer?.cancel();
+    await _last;
+  }
+
   void _schedule(Duration wait, {bool unlessWaiting = false}) {
     if (unlessWaiting && (_timer?.isActive ?? false)) return;
     _timer?.cancel();
