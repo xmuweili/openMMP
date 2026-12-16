@@ -13,6 +13,10 @@ Primary documentation for everything openMMP has to integrate with. Prefer these
 | SKAdNetwork | https://developer.apple.com/documentation/storekit/skadnetwork |
 | AdAttributionKit | https://developer.apple.com/documentation/adattributionkit |
 | AdAttributionKit and SKAdNetwork interoperability | https://developer.apple.com/documentation/adattributionkit/adattributionkit-skadnetwork-interoperability |
+| Receiving SKAdNetwork postbacks (path, domain rule, retries) | https://developer.apple.com/documentation/storekit/receiving-ad-attributions-and-postbacks |
+| Verifying a SKAdNetwork postback | https://developer.apple.com/documentation/storekit/verifying-an-install-validation-postback |
+| AdAttributionKit: configuring an advertised app | https://developer.apple.com/documentation/adattributionkit/configuring-an-advertised-app |
+| Verifying an AdAttributionKit postback | https://developer.apple.com/documentation/adattributionkit/verifying-a-postback |
 | App Tracking Transparency | https://developer.apple.com/documentation/apptrackingtransparency |
 | Universal links | https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app |
 
@@ -82,7 +86,7 @@ Primary documentation for everything openMMP has to integrate with. Prefer these
 |---|---|---|
 | Apple Ads | AdServices attribution API | Campaign and keyword per install |
 | Google Ads | Own developer token and a link ID created with "Other provider" | Campaign, ad group, creative per install |
-| Meta, Android | Install referrer decryption key | Campaign per click-through install |
+| Meta, Android | Install referrer decryption key | Campaign per install: same-session clicks from Google Play's referrer; views and later clicks from Meta's own |
 | Meta, iOS | Apple postbacks | Aggregated |
 | Unity Ads | Custom server-to-server links and postbacks | Per install; limited support from Unity |
 | TikTok | TikTok's own SDK attributes for itself | Campaign totals and spend only |

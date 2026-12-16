@@ -1,6 +1,6 @@
 # openMMP
 
-Open-source mobile attribution. An alternative to AppsFlyer for teams that want to know which ads bring in paying users without paying per install, and with the data in a database they own.
+Open-source attribution for mobile apps: see which traffic makes money. Ads, search, social and your own website, down to the page and page version, followed from install to revenue. Every number comes with its receipt, in a database you own.
 
 Website: [openmmp.io](https://openmmp.io)
 
@@ -12,15 +12,20 @@ Mobile measurement tools are priced per attributed install, so the bill grows wi
 
 openMMP takes a different approach:
 
+- **Your website is a channel.** A small web script tags app-store links, so you can see which page, and which version of it, brings in paying users.
+- **Receipts.** Every install shows the evidence considered, what was rejected, and which rule decided.
+- **Replay.** Attribution rules are a file in your repo. Change one and see what would move before you apply it.
+- **Honest unknowns.** When no source can say where an install came from, it is reported as unknown, not organic.
+- **Built for agents.** Read-only SQL over MCP, an integration check an agent can run until it passes, and changes that always wait for a person.
 - **Flat, predictable cost.** Self-host for free, or use a hosted cloud with flat tiers (planned).
 - **Your data, your database.** Every install, event and postback lands in a schema you can query and export.
 - **Revenue first.** Subscriptions, one-off purchases and ad revenue are joined to the campaign that drove the install.
-- **Set up by an agent.** SDK integration, SKAdNetwork schema and deep-link files are meant to be done by a coding agent in your repo, not by reading docs for a week.
 
 ## What it will do
 
 | Area | Plan |
 |---|---|
+| Web-to-app | Page, page version and traffic source to install and revenue. Per install on Android; on iOS, exact where the user signs in or taps to continue, and Apple's per-link totals otherwise |
 | Attribution | Apple Ads (AdServices), Google Ads, Meta on Android (install referrer), Unity Ads |
 | iOS privacy frameworks | SKAdNetwork and AdAttributionKit postback collection and decoding |
 | Revenue | Generic purchase events, RevenueCat webhooks, ad revenue |
@@ -32,12 +37,12 @@ openMMP takes a different approach:
 
 ## What it will not do
 
-- Device fingerprinting. Apple prohibits it.
+- Device fingerprinting, including matching web visits to installs by IP address and browser details. Apple's developer agreement prohibits it.
 - Pretend every network is equal. Some networks share install-level data only with approved partners. Where that applies, openMMP reports the network's own totals alongside Apple's postbacks and says so.
 
 ## Roadmap
 
-1. **Milestone 1: first production app.** Flutter SDK, attribution for Apple Ads, Google and Meta on Android, SKAdNetwork postbacks, RevenueCat revenue, running in a live subscription app.
+1. **Milestone 1: first production app.** Website-to-app attribution, Flutter SDK, Apple Ads and Android referrer attribution, Apple postbacks, RevenueCat revenue, receipts, replay and MCP, running in a live subscription app. See the [v1 plan](docs/v1-plan.md).
 2. **Milestone 2: public alpha.** One-command self-hosting, cost connectors, deep links, a migration path from AppsFlyer, documentation.
 3. **Milestone 3: hosted cloud.** Accounts, billing, managed network connections.
 
@@ -46,7 +51,8 @@ Details live in the [issues](../../issues) and [milestones](../../milestones).
 ## Repository layout
 
 ```
-site/    Landing page served at openmmp.io
+docs/    v1 plan, draft schema, milestone and resources
+site/    Landing page for openmmp.io
 ```
 
 More folders (server, SDKs, connectors) arrive with milestone 1.
