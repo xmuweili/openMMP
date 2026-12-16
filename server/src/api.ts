@@ -1,10 +1,16 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type pg from 'pg'
+import type { ZodError } from 'zod'
 import { hashKey } from './apps.ts'
 import { withApp, withoutApp } from './db.ts'
 import { envelope, ingest, uuid } from './ingest.ts'
 import { RateLimit } from './rate-limit.ts'
+import { followLink, isBot, storeWeb, webMessage } from './web.ts'
+
+const webScript = readFileSync(fileURLToPath(import.meta.resolve('@openmmp/web/openmmp.js')), 'utf8')
 
 export interface ApiOptions {
   /** The caller's address, for rate limits only. Never stored. */
@@ -13,6 +19,8 @@ export interface ApiOptions {
   country?: (c: Context) => string | undefined
   requestsPerMinute?: number
 }
+
+const describe = ({ issues: [issue] }: ZodError) => `${issue!.path.join('.') || 'body'}: ${issue!.message}`
 
 export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute = 120 }: ApiOptions) {
   const api = new Hono<{ Variables: { appId: string } }>()
@@ -29,28 +37,58 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
     return c.json({ ok: true })
   })
 
+  const tooLarge = (c: Context) => c.json({ error: 'body is larger than 1 MB' }, 413)
+  const tooMany = (c: Context) => {
+    c.header('Retry-After', '60')
+    return c.json({ error: 'too many requests' }, 429)
+  }
+  const appForKey = (key: string) => withoutApp(pool, async (db) =>
+    (await db.query<{ app_id: string | null }>('select mmp.app_for_sdk_key($1) as app_id', [hashKey(key)])).rows[0]?.app_id)
+
+  api.get('/openmmp.js', (c) => c.body(webScript, 200, {
+    'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600',
+    'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin',
+  }))
+
+  // Short links for email, social posts and QR codes. Reaching the store matters
+  // more than counting, so a bot, a prefetch or a busy address is sent on uncounted.
+  api.get('/r/:app', async (c) => {
+    const appId = uuid.safeParse(c.req.param('app')).data
+    const record = c.req.method === 'GET' && !c.req.header('sec-purpose')?.includes('prefetch')
+      && !isBot(c.req.header('user-agent')) && limit.allow(clientIp(c))
+    const url = appId && await followLink(pool, appId, c.req.query(), { referrer: c.req.header('referer'), record })
+    if (!url) return c.json({ error: 'unknown app' }, 404)
+    c.header('Cache-Control', 'no-store')
+    return c.redirect(url, 302)
+  })
+
+  // Before the key check below: browsers can't add that header without asking
+  // permission first, so the key is in the body.
+  api.post('/v1/web', bodyLimit({ maxSize: 16_384, onError: (c) => c.json({ error: 'body is larger than 16 KB' }, 413) }), async (c) => {
+    if (!limit.allow(clientIp(c))) return tooMany(c)
+    if (isBot(c.req.header('user-agent'))) return c.body(null, 204)
+    const message = webMessage.safeParse(await c.req.json().catch(() => undefined))
+    if (!message.success) return c.json({ error: describe(message.error) }, 400)
+    const appId = await appForKey(message.data.key)
+    if (!appId) return c.json({ error: 'unknown SDK key' }, 401)
+    const refused = await storeWeb(pool, appId, message.data)
+    return refused ? c.json({ error: refused }, 400) : c.body(null, 204)
+  })
+
   // Per address rather than per key: the key is public, so a limit on it would
   // let one person shut out every user of an app.
   api.use('/v1/*', async (c, next) => {
-    if (!limit.allow(clientIp(c))) {
-      c.header('Retry-After', '60')
-      return c.json({ error: 'too many requests' }, 429)
-    }
+    if (!limit.allow(clientIp(c))) return tooMany(c)
     const key = /^Bearer (omk_[\w-]+)$/.exec(c.req.header('authorization') ?? '')?.[1]
-    const appId = key && await withoutApp(pool, async (db) =>
-      (await db.query<{ app_id: string | null }>('select mmp.app_for_sdk_key($1) as app_id', [hashKey(key)])).rows[0]?.app_id)
+    const appId = key && await appForKey(key)
     if (!appId) return c.json({ error: 'unknown SDK key' }, 401)
     c.set('appId', appId)
     return next()
   })
 
-  const tooLarge = (c: Context) => c.json({ error: 'body is larger than 1 MB' }, 413)
   api.post('/v1/batch', bodyLimit({ maxSize: 1_000_000, onError: tooLarge }), async (c) => {
     const body = envelope.safeParse(await c.req.json().catch(() => undefined))
-    if (!body.success) {
-      const issue = body.error.issues[0]!
-      return c.json({ error: `${issue.path.join('.') || 'body'}: ${issue.message}` }, 400)
-    }
+    if (!body.success) return c.json({ error: describe(body.error) }, 400)
     const code = country?.(c)
     const results = await ingest(pool, c.get('appId'), body.data, code && /^[A-Z]{2}$/.test(code) ? code : null)
     return c.json({ results })

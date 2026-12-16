@@ -8,10 +8,12 @@
     "hono": "^5.0.3",
     "pg": "^8.23.1",
     "zod": "^4.6.7",
-    "@openmmp/engine": "*"
+    "@openmmp/engine": "*",
+    "@openmmp/web": "*"
   },
   "scripts": {
     "start": "node src/main.ts",
-    "create-app": "node src/create-app.ts"
+    "create-app": "node src/create-app.ts",
+    "apple-reports": "node src/apple-reports.ts"
   }
 }

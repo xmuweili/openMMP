@@ -137,7 +137,7 @@ What works instead. **Decided: v1 ships all of these** (Apple's totals, account 
 
 | Method | How | Coverage | Exact? |
 |---|---|---|---|
-| **App Store campaign tokens** | The web script writes page and version into the `ct=` token Apple already supports, up to 100 characters. Apple reports downloads, sales and subscriptions per token. openMMP imports them | All iOS installs from the site, as totals | Totals only. Apple counts first downloads within 24 hours of the click, and hides small groups (fewer than 5) |
+| **App Store campaign tokens** | The web script puts a short code for the page and version in the `ct=` token Apple already supports, which holds 30 characters. Apple reports downloads, sales and subscriptions per token. openMMP imports downloads and sales, and looks the code up | All iOS installs from the site, as totals | Totals only. Apple counts first downloads within 24 hours of the click, leaves out rows with fewer than 5 users and adds a little noise. Needs the account's provider token (`pt=`) |
 | **Account link** | The visitor signs in on the website, then in the app with the same account | Visitors who sign in on the web | Yes |
 | **Paste to continue** | The tapped link copies a code; on first open the app offers a "Continue where you left off" button using Apple's paste control | Visitors who tap it | Yes, with the user's own tap |
 | **Custom product page per version** | Each tested page version links to its own App Store custom product page | Up to 70 versions | Totals per page from Apple. Apple also allows a deep link per page on iOS 18; whether it reaches a fresh install is unconfirmed |
@@ -252,12 +252,13 @@ Postbacks are anonymous. They are reported next to per-install results and never
 - **No model in the attribution path.** Models read results and draft proposals. Every number comes from code.
 - **Tenant isolation** uses Postgres row-level security from the first migration, because `query` accepts SQL. Each app has its own read-only database login, and the login's name decides what it sees. A session setting would not do: SQL can change settings.
 
-Tables: [0001_init.sql](../server/migrations/0001_init.sql).
+Tables: [server/migrations](../server/migrations/).
 
 ```
 server/            ingest, jobs, MCP
 packages/engine/   decision function
 packages/cli/      doctor, replay, reconcile
+packages/web/      website script
 sdks/flutter/      Dart, Swift, Kotlin
 skills/            agent skill for installing and checking
 edge/              Worker for openmmp.io
@@ -273,6 +274,8 @@ site/  docs/
 | `DELETE /v1/installs/{id}` | SDK | SDK key and install ID |
 | `POST /v1/webhooks/revenuecat/{app}` | RevenueCat | Auth header, plus HMAC when enabled |
 | `POST /v1/apple/skadnetwork`, `/v1/apple/adattributionkit` | Edge Worker | Apple's signature |
+| `POST /v1/web` | Web script | SDK key, in the body |
+| `GET /r/{app}` | Short links | None; leads only to the app's own store page |
 | `POST /mcp` | AI clients | Per-user token in M1, OAuth in M3 |
 
 `/v1/batch` accepts up to 100 items, dedupes on client IDs and answers per item, so one bad event does not block the rest.
@@ -370,7 +373,7 @@ To confirm while building:
 - Whether one conversion-value call covers both Apple frameworks. Apple says SKAdNetwork calls are mirrored, and also says to call both.
 - Whether Firebase Analytics registers with SKAdNetwork by itself, which would conflict. Its data-collection page doesn't say.
 - The exact string format of Meta's referrer, which its docs leave undefined.
-- Which fields the App Store Analytics API exports per campaign token, and how late.
+- Whether Apple reports tokens that were never created in App Store Connect. Its help describes creating them there first. Answered from its documentation: the detailed Downloads, Purchases and Subscription reports carry the token, complete within two to three days.
 - Whether a custom product page's deep link reaches the app on a first install.
 - Whether checking the pasteboard for a code, before the user taps, triggers Apple's paste prompt.
 

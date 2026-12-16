@@ -1,0 +1,9 @@
+{
+  "name": "@openmmp/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./openmmp.js": "./openmmp.js"
+  }
+}
