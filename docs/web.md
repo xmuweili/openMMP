@@ -48,13 +48,16 @@ If your site has a content security policy, allow your server in `script-src` an
 
 Make a team API key in App Store Connect under Users and Access, Integrations. Starting the reports needs the **Admin** role, once. After that, use a key with the **Sales and Reports** role.
 
+Start the reports once:
+
 ```bash
 export APPLE_KEY_ID=... APPLE_ISSUER_ID=... APPLE_KEY_FILE=/path/to/AuthKey.p8
-npm run apple-reports -w @openmmp/server -- --app <app id> --start   # once
-npm run apple-reports -w @openmmp/server -- --app <app id>           # every day, from cron
+npm run apple-reports -w @openmmp/server -- --app <app id> --start
 ```
 
-The first reports take Apple one to two days. Each is kept for 35 days, so a missed day is picked up next time. If the Sales key may not look up the request, pass the ID that `--start` printed as `--request`.
+The first ones take Apple one to two days. Then give the [server](deploy.md#apples-numbers) the second key, and it imports new reports every six hours. Apple keeps each report for 35 days, so a server that was down catches up. The same command without `--start` imports straight away and prints the latest months.
+
+If the Sales key may not look up the request, the server's log says so. Pass the ID that `--start` printed to the command as `--request`, and run it daily instead.
 
 The results are in `mmp.web_page_totals`: clicks, installs, purchases, sales and proceeds by page version, for each day, week and month.
 

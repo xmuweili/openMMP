@@ -1,0 +1,44 @@
+# openMMP, Postgres and HTTPS on one machine. Setup: docs/deploy.md
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openmmp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: while the database is being created it answers on its socket only.
+      test: pg_isready -h 127.0.0.1 -U openmmp
+      interval: 5s
+      start_period: 30s
+
+  server:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://openmmp:${POSTGRES_PASSWORD}@postgres:5432/openmmp
+      CLIENT_IP_HEADER: x-forwarded-for # Caddy replaces whatever the caller sent
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_ISSUER_ID: ${APPLE_ISSUER_ID:-}
+      APPLE_KEY: ${APPLE_KEY:-}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - server
+    command: caddy reverse-proxy --from ${DOMAIN:?set it in .env} --to server:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+
+volumes:
+  postgres:
+  caddy:
