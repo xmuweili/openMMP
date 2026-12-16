@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>openMMP: open-source mobile attribution</title>
-<meta name="description" content="openMMP is an open-source alternative to AppsFlyer. Mobile attribution at a flat cost, with the data in a database you own. In early development.">
-<meta property="og:title" content="openMMP: open-source mobile attribution">
-<meta property="og:description" content="Mobile attribution at a flat cost, with the data in a database you own. In early development.">
+<title>openMMP: see which traffic makes money</title>
+<meta name="description" content="Open-source attribution for mobile apps. Follow ads, search, social and your own website, down to the page and page version, through to app revenue. In early development.">
+<meta property="og:title" content="openMMP: see which traffic makes money">
+<meta property="og:description" content="Open-source attribution for mobile apps. Follow ads, search, social and your own website, down to the page and page version, through to app revenue. In early development.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://openmmp.io/">
 <link rel="canonical" href="https://openmmp.io/">
@@ -83,6 +83,32 @@
     transform: rotate(-1.5deg);
   }
 
+  /* Traffic board */
+  .board, .receipt { background: var(--sheet); border: 1px solid var(--rule); padding: 1.75rem; font-variant-numeric: tabular-nums; }
+  .board { box-shadow: 6px 6px 0 var(--rule); }
+  .board h2, .receipt h3 { font-family: var(--display); font-size: 1.35rem; font-weight: 600; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+  .board .note, .receipt .note { margin: 0 0 1.25rem; color: var(--ink-soft); font-size: 0.95rem; }
+  .board fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+  .board legend { padding: 0; margin-bottom: 0.4rem; font-weight: 600; }
+  .board fieldset label { display: flex; align-items: center; gap: 0.45rem; min-height: 2rem; cursor: pointer; }
+  .board input[type=radio] { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--blue); }
+  .board ol { list-style: none; margin: 0; padding: 0; }
+  .board li { padding: 0.55rem 0; }
+  .board .row { display: flex; justify-content: space-between; gap: 1rem; line-height: 1.35; }
+  .board .row span:last-child { font-weight: 600; white-space: nowrap; }
+  .board .bar { display: block; height: 0.6rem; margin-top: 0.35rem; background: var(--rule); }
+  .board li.top .bar { background: var(--blue); }
+  .board .finding { margin: 1rem 0 0; padding-top: 1rem; border-top: 1px dashed var(--ink-soft); }
+
+  .split { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 2rem 4rem; align-items: start; }
+  .split h2 { margin-bottom: 1rem !important; }
+  .split p.body { margin: 0 0 1rem; max-width: 32rem; color: var(--ink-soft); }
+  .receipt dl { margin: 0; }
+  .receipt dl div { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.6rem 0; border-top: 1px solid var(--rule); }
+  .receipt dt { font-weight: 600; }
+  .receipt dd { margin: 0; }
+  .receipt .no { color: var(--ink-soft); }
+
   /* The bill */
   .bill {
     background: var(--sheet);
@@ -91,7 +117,7 @@
     box-shadow: 6px 6px 0 var(--rule);
     font-variant-numeric: tabular-nums;
   }
-  .bill h2 { font-family: var(--display); font-size: 1.35rem; font-weight: 600; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+  section.band .bill h2 { line-height: 1.3; max-width: none; font-family: var(--display); font-size: 1.35rem; font-weight: 600; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
   .bill p.note { margin: 0 0 1.5rem; color: var(--ink-soft); font-size: 0.95rem; }
   .field { margin-bottom: 1.25rem; }
   .field label { display: flex; justify-content: space-between; font-weight: 500; margin-bottom: 0.4rem; }
@@ -141,13 +167,17 @@
 
   @media (max-width: 52rem) {
     .hero { grid-template-columns: 1fr; gap: 2.5rem; padding: 1.5rem 0 3.5rem; }
-    .pairs { grid-template-columns: 1fr; }
+    .pairs, .split { grid-template-columns: 1fr; }
     ol.steps { grid-template-columns: 1fr; gap: 1.75rem; }
     header.top nav a:first-child { margin-left: 0; }
     section.band { padding: 3rem 0; }
   }
+  @media (max-width: 30rem) {
+    .receipt dl div { grid-template-columns: 1fr; }
+    .board, .receipt, .bill { padding: 1.25rem; }
+  }
   @media (prefers-reduced-motion: no-preference) {
-    .line.total span:last-child { transition: color 0.2s; }
+    .board .bar { transition: width 0.35s ease-out; }
   }
 </style>
 </head>
@@ -164,8 +194,8 @@
   <main>
     <div class="hero">
       <div>
-        <h1>Stop paying for every install you earn.</h1>
-        <p class="lede">openMMP is open-source mobile attribution: an alternative to AppsFlyer that shows which ads bring in paying users, at a cost that doesn't grow with each one, in a database you own.</p>
+        <h1>See which traffic makes money.</h1>
+        <p class="lede">openMMP is open-source attribution for mobile apps. It follows ads, search, social and your own website, down to the page and page version, through to app revenue.</p>
         <div class="actions">
           <a class="button" href="https://github.com/xmuweili/openMMP">Follow the build on GitHub</a>
           <a href="#roadmap">See what ships first</a>
@@ -173,6 +203,118 @@
         <div><span class="status">In early development. Not ready for production.</span></div>
       </div>
 
+      <section class="board" aria-labelledby="board-title">
+        <h2 id="board-title">Where a running app's users come from</h2>
+        <p class="note">Example data, to show the idea.</p>
+        <fieldset>
+          <legend>Rank by</legend>
+          <label><input type="radio" name="metric" value="downloads"> Downloads</label>
+          <label><input type="radio" name="metric" value="revenue" checked> App revenue</label>
+        </fieldset>
+        <ol id="rows">
+          <li class="top"><div class="row"><span>Marathon plan article, version B</span><span>$1,310</span></div><span class="bar" style="width:100%"></span></li>
+          <li><div class="row"><span>Apple Ads, &ldquo;running coach&rdquo;</span><span>$940</span></div><span class="bar" style="width:72%"></span></li>
+          <li><div class="row"><span>Home page</span><span>$720</span></div><span class="bar" style="width:55%"></span></li>
+          <li><div class="row"><span>Marathon plan article, version A</span><span>$465</span></div><span class="bar" style="width:35%"></span></li>
+          <li><div class="row"><span>Instagram profile link</span><span>$120</span></div><span class="bar" style="width:9%"></span></li>
+        </ol>
+        <p class="finding" id="finding" aria-live="polite">Version B of the article earns the most, with fewer downloads than version A.</p>
+      </section>
+    </div>
+
+    <section class="band" aria-labelledby="web">
+      <h2 id="web">Your website is a channel too</h2>
+      <dl class="pairs">
+        <div>
+          <dt>Compare pages and page versions</dt>
+          <dd>A small script will record the page, its version and where the visitor came from, then tag your app-store links. You run the A/B test. openMMP shows which version earned more.</dd>
+        </div>
+        <div>
+          <dt>Android: each install matched</dt>
+          <dd>Google Play passes the link's tag into the app, so an install can be tied to the page that sent it.</dd>
+        </div>
+        <div>
+          <dt>iPhone: exact where possible, totals for the rest</dt>
+          <dd>Installs are matched when someone signs in on both your site and app, or taps &ldquo;Continue where you left off&rdquo;. Apple's own reports give totals for each link.</dd>
+        </div>
+        <div>
+          <dt>No fingerprinting</dt>
+          <dd>openMMP won't match people by IP address and browser details. Apple prohibits it, and apps that do it can be rejected.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="band" aria-labelledby="receipts">
+      <div class="split">
+        <div>
+          <h2 id="receipts">Every number comes with its receipt</h2>
+          <p class="body">You'll be able to open any matched install and see what was checked, what was ruled out and which rule decided.</p>
+          <p class="body">Change a rule and preview what would have been different before you apply it.</p>
+          <p class="body">When nobody can know where an install came from, openMMP will say &ldquo;unknown&rdquo;. It won't count it as organic.</p>
+        </div>
+        <section class="receipt" aria-labelledby="receipt-title">
+          <h3 id="receipt-title">Receipt for one Android install</h3>
+          <p class="note">Example data.</p>
+          <dl>
+            <div><dt>Credited to</dt><dd>Marathon plan article, version B</dd></div>
+            <div><dt>Website link</dt><dd>Matched. Tapped 12 minutes before the first open</dd></div>
+            <div><dt>Meta ad</dt><dd class="no">Ruled out. No ad click or view found</dd></div>
+            <div><dt>Rule used</dt><dd>Most recent click within 7 days</dd></div>
+            <div><dt>Revenue so far</dt><dd>Free trial, then a $29.99 subscription</dd></div>
+          </dl>
+        </section>
+      </div>
+    </section>
+
+    <section class="band" aria-labelledby="agents">
+      <h2 id="agents">Built to work from your AI assistant</h2>
+      <dl class="pairs">
+        <div>
+          <dt>Ask in plain language</dt>
+          <dd>You'll connect Claude, Cursor or another assistant over MCP and ask which page to promote next. It will query the raw data, not just a summary.</dd>
+        </div>
+        <div>
+          <dt>Let an agent set it up</dt>
+          <dd>A coding agent will install the SDK in your repo, then run a check until every step is proven to work.</dd>
+        </div>
+        <div>
+          <dt>You approve every change</dt>
+          <dd>An assistant will be able to read data and propose new rules. Only a person can apply them.</dd>
+        </div>
+        <div>
+          <dt>Your data stays yours</dt>
+          <dd>Visits, installs and revenue will sit in your own Postgres database, in an open schema you can export.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="band" aria-labelledby="networks">
+      <h2 id="networks">What each source lets an open tool see</h2>
+      <div class="table-scroll">
+        <table>
+          <caption>Some networks share install-level data only with approved partners. This is the plan for each, stated plainly.</caption>
+          <thead>
+            <tr><th scope="col">Source</th><th scope="col">Planned support</th><th scope="col">What you get</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Your website</th><td>Web script and tagged app-store links</td><td>Per install on Android; a mix of exact matches and Apple totals on iPhone</td></tr>
+            <tr><th scope="row">Apple Ads</th><td>Direct, through Apple's attribution API</td><td>Campaign and keyword for each install</td></tr>
+            <tr><th scope="row">Google Ads</th><td>Direct, through Google's app conversion API</td><td>Campaign details for each install, once Google approves access</td></tr>
+            <tr><th scope="row">Meta</th><td>Android install referrer; Apple postbacks on iOS</td><td>Per install on Android, aggregated on iOS</td></tr>
+            <tr><th scope="row">Unity Ads</th><td>Server-to-server tracking links</td><td>Per install</td></tr>
+            <tr><th scope="row">TikTok, Snap</th><td>Network totals, spend and Apple postbacks</td><td>Campaign-level reporting only, unless openMMP becomes a partner</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="band" aria-labelledby="cost">
+      <div class="split">
+        <div>
+          <h2 id="cost">A cost that doesn't grow with every install</h2>
+          <p class="body">Many attribution tools charge for each attributed install, so the bill rises as your marketing works.</p>
+          <p class="body">openMMP will be free to host yourself. A hosted cloud with flat tiers is planned for teams that would rather not run servers.</p>
+        </div>
       <form class="bill" aria-labelledby="bill-title" onsubmit="return false">
         <h2 id="bill-title">Work out your per-install bill</h2>
         <p class="note">Put in your own numbers from your current contract.</p>
@@ -192,46 +334,6 @@
         </div>
         <small>This is arithmetic on the numbers you enter, not a quote from any vendor. Self-hosted openMMP will cost what your server costs.</small>
       </form>
-    </div>
-
-    <section class="band" aria-labelledby="what">
-      <h2 id="what">Built around the four things teams complain about</h2>
-      <dl class="pairs">
-        <div>
-          <dt>A bill that scales with success</dt>
-          <dd>Self-host for free. A hosted cloud with flat tiers is planned for teams that would rather not run servers.</dd>
-        </div>
-        <div>
-          <dt>Data you can't get out</dt>
-          <dd>Every install, event and postback lands in an open schema in your own database. Export all of it, whenever you like.</dd>
-        </div>
-        <div>
-          <dt>Revenue that never lines up</dt>
-          <dd>Subscriptions, one-off purchases and ad revenue are joined to the campaign behind the install, including trials that convert weeks later.</dd>
-        </div>
-        <div>
-          <dt>A week of setup</dt>
-          <dd>The SDK, the SKAdNetwork schema and the deep-link files are designed to be installed by a coding agent in your repo, then checked with a test install.</dd>
-        </div>
-      </dl>
-    </section>
-
-    <section class="band" aria-labelledby="networks">
-      <h2 id="networks">What each ad network lets an open tool see</h2>
-      <div class="table-scroll">
-        <table>
-          <caption>Some networks share install-level data only with approved partners. This is the plan for each, stated plainly.</caption>
-          <thead>
-            <tr><th scope="col">Network</th><th scope="col">Planned support</th><th scope="col">What you get</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">Apple Ads</th><td>Direct, through Apple's attribution API</td><td>Campaign and keyword for each install</td></tr>
-            <tr><th scope="row">Google Ads</th><td>Direct, through Google's app conversion API</td><td>Campaign, ad group and creative for each install</td></tr>
-            <tr><th scope="row">Meta</th><td>Android install referrer; Apple postbacks on iOS</td><td>Per install on Android, aggregated on iOS</td></tr>
-            <tr><th scope="row">Unity Ads</th><td>Server-to-server tracking links</td><td>Per install</td></tr>
-            <tr><th scope="row">TikTok, Snap</th><td>Network totals, spend and Apple postbacks</td><td>Campaign-level reporting until partner access is granted</td></tr>
-          </tbody>
-        </table>
       </div>
     </section>
 
@@ -240,7 +342,7 @@
       <ol class="steps">
         <li class="now">
           <h3>One live app</h3>
-          <p>Flutter SDK, attribution for Apple Ads, Google and Meta, Apple postbacks and RevenueCat revenue, running in a production subscription app. In progress now.</p>
+          <p>Website-to-app attribution, a Flutter SDK, Apple Ads, Meta on Android and RevenueCat revenue, running in a production subscription app. Being planned now.</p>
         </li>
         <li>
           <h3>Public alpha</h3>
@@ -261,6 +363,37 @@
 </div>
 
 <script>
+  (function () {
+    var data = [
+      ['Marathon plan article, version B', 260, 1310],
+      ['Apple Ads, \u201crunning coach\u201d', 210, 940],
+      ['Home page', 340, 720],
+      ['Marathon plan article, version A', 415, 465],
+      ['Instagram profile link', 190, 120]
+    ];
+    var findings = {
+      downloads: 'Version A of the article wins on downloads. Switch to revenue to see what they were worth.',
+      revenue: 'Version B of the article earns the most, with fewer downloads than version A.'
+    };
+    var list = document.getElementById('rows');
+    var number = new Intl.NumberFormat('en-US');
+    var items = data.map(function (d, i) { return { d: d, el: list.children[i] }; });
+    function rank(metric) {
+      var k = metric === 'downloads' ? 1 : 2;
+      items.sort(function (a, b) { return b.d[k] - a.d[k]; });
+      items.forEach(function (item, i) {
+        list.appendChild(item.el);
+        item.el.className = i === 0 ? 'top' : '';
+        item.el.querySelector('.row span:last-child').textContent = (k === 2 ? '$' : '') + number.format(item.d[k]);
+        item.el.querySelector('.bar').style.width = Math.round(100 * item.d[k] / items[0].d[k]) + '%';
+      });
+      document.getElementById('finding').textContent = findings[metric];
+    }
+    document.querySelectorAll('input[name=metric]').forEach(function (input) {
+      input.addEventListener('change', function () { rank(input.value); });
+      if (input.checked) rank(input.value);
+    });
+  })();
   (function () {
     var installs = document.getElementById('installs');
     var rate = document.getElementById('rate');
