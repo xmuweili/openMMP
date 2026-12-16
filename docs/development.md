@@ -1,0 +1,50 @@
+# Running and changing the server
+
+You need Node 24 or newer. Tests download a throwaway Postgres 17 through npm, so there is nothing else to install.
+
+```bash
+npm ci
+npm run check   # type check, then all tests
+```
+
+To run the server you need a Postgres 16 or newer and a login that may create roles.
+
+```bash
+export DATABASE_URL=postgres://...
+npm run create-app -w @openmmp/server -- --name "My app" --platform ios --store-id 123456789
+npm start -w @openmmp/server
+```
+
+`create-app` prints the SDK key once. Rules come from [openmmp.example.yaml](../openmmp.example.yaml) unless you pass `--rules`.
+
+| Setting | Meaning |
+|---|---|
+| `DATABASE_URL` | Required |
+| `PORT` | Default 8080 |
+| `CLIENT_IP_HEADER` | Header holding the caller's address, for rate limits. Set it when behind a proxy, otherwise every caller shares one limit. Only name a header your proxy always overwrites |
+| `COUNTRY_HEADER` | Header holding a two-letter country, such as Cloudflare's `cf-ipcountry`. Without it, country is empty |
+
+## Sending data
+
+`POST /v1/batch` with `Authorization: Bearer <SDK key>`, up to 100 items and 1 MB:
+
+```json
+{
+  "sent_at": "2026-12-15T12:00:05Z",
+  "items": [
+    { "type": "install", "install_id": "<uuid>", "first_open_at": "2026-12-15T12:00:00Z" },
+    { "type": "user", "install_id": "<uuid>", "user_id": "u_1", "linked_at": "2026-12-15T12:00:01Z" },
+    { "type": "event", "event_id": "<uuid>", "install_id": "<uuid>", "name": "design_created", "occurred_at": "2026-12-15T12:00:02Z" }
+  ]
+}
+```
+
+Each item gets its own answer: `stored`, `duplicate` or `rejected`. Sending a batch again is always safe. Retry on 429, any 5xx or no answer. Do not retry a rejected item. An install has to arrive before, or earlier in the same batch than, its events.
+
+`sent_at` is the phone's clock at the moment of sending. If it differs from the server's by more than a minute, times are corrected and the correction is stored.
+
+`GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.
+
+## Not there yet
+
+Attribution sources (Apple Ads, referrers, web clicks) arrive with steps 7, 8 and 15 of the [plan](v1-plan.md#8-build-order). Until then every install is "unknown" or "organic". Advertising identifiers are not accepted yet.
