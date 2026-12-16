@@ -17,12 +17,16 @@ npm start -w @openmmp/server
 
 `create-app` prints the SDK key once. Rules come from [openmmp.example.yaml](../openmmp.example.yaml) unless you pass `--rules`.
 
+## Settings
+
 | Setting | Meaning |
 |---|---|
 | `DATABASE_URL` | Required |
 | `PORT` | Default 8080 |
 | `CLIENT_IP_HEADER` | Header holding the caller's address, for rate limits. Set it when behind a proxy, otherwise every caller shares one limit. Only name a header your proxy always overwrites |
 | `COUNTRY_HEADER` | Header holding a two-letter country, such as Cloudflare's `cf-ipcountry`. Without it, country is empty |
+| `APPLE_KEY_ID`, `APPLE_ISSUER_ID` | App Store Connect API key, to import [Apple's campaign numbers](web.md#4-import-apples-numbers) |
+| `APPLE_KEY` or `APPLE_KEY_FILE` | The key's `.p8` contents, or the path to that file |
 
 ## Sending data
 

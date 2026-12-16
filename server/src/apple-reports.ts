@@ -1,19 +1,19 @@
-// Imports App Store downloads and sales by campaign. Run it once a day.
+// Imports App Store downloads and sales by campaign. The server does this
+// by itself when it has the key; use this to start the reports or to look.
 //   npm run apple-reports -w @openmmp/server -- --app <app id> [--start] [--request <id>]
-import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
-import { AppleAnalytics, importCampaignTotals } from './apple-analytics.ts'
+import { importCampaignTotals } from './apple-analytics.ts'
+import { appleFromEnv } from './apple-schedule.ts'
 import { createPool, withApp } from './db.ts'
 import { migrate } from './migrate.ts'
 
 const { values } = parseArgs({
   options: { app: { type: 'string' }, start: { type: 'boolean' }, request: { type: 'string' } },
 })
-const { DATABASE_URL, APPLE_KEY_ID, APPLE_ISSUER_ID, APPLE_KEY_FILE } = process.env
+const { DATABASE_URL } = process.env
 if (!DATABASE_URL) throw new Error('set DATABASE_URL')
-if (!APPLE_KEY_ID || !APPLE_ISSUER_ID || !APPLE_KEY_FILE) {
-  throw new Error('set APPLE_KEY_ID, APPLE_ISSUER_ID and APPLE_KEY_FILE (the .p8 file); see docs/web.md')
-}
+const apple = await appleFromEnv()
+if (!apple) throw new Error('set APPLE_KEY_ID, APPLE_ISSUER_ID and APPLE_KEY_FILE (the .p8 file); see docs/web.md')
 const appId = values.app
 if (!appId) throw new Error('usage: --app <app id> [--start] [--request <id>]')
 
@@ -23,9 +23,6 @@ try {
   const app = await withApp(pool, appId, async (db) =>
     (await db.query<{ platform: string; store_id: string }>('select platform, store_id from mmp.apps')).rows[0])
   if (app?.platform !== 'ios') throw new Error('no iOS app has that ID')
-  const apple = new AppleAnalytics({
-    keyId: APPLE_KEY_ID, issuerId: APPLE_ISSUER_ID, privateKey: await readFile(APPLE_KEY_FILE, 'utf8'),
-  })
 
   let request = values.request ?? await apple.activeRequest(app.store_id)
   if (values.start && !request) {

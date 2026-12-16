@@ -4,7 +4,9 @@ import { after, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import pg from 'pg'
 import { AppleAnalytics, importCampaignTotals, parseTable } from '../src/apple-analytics.ts'
+import { appleFromEnv, appleImportJob, queueAppleImports } from '../src/apple-schedule.ts'
 import { withApp } from '../src/db.ts'
+import { Worker } from '../src/jobs.ts'
 import { createReader } from '../src/readers.ts'
 import { campaignToken } from '../src/web.ts'
 import { insertApp, testDatabase } from './database.ts'
@@ -145,4 +147,26 @@ test('a reader sees its own page totals and nobody else\'s', async () => {
   } finally {
     await client.end()
   }
+})
+
+test('the server queues one import per iOS app and runs it', async () => {
+  const appId = await appWithClicks()
+  await queueAppleImports(pool)
+  await queueAppleImports(pool)
+  const jobs = async () => (await pool.query(`select from mmp.jobs where app_id = $1`, [appId])).rowCount
+  assert.equal(await jobs(), 1)
+  const { apple } = fakeApple([{ report: 'downloads', granularity: 'MONTHLY', processingDate: '2026-12-05', files: [
+    downloads(['2026-11-01', 'First-time download', token, 12])] }])
+  const worker = new Worker(pool, { apple_reports: appleImportJob(pool, apple) })
+  while (await worker.runOne());
+  assert.equal(await jobs(), 0)
+  assert.equal((await totals(appId, 'month'))[1].installs, 12)
+})
+
+test('the Apple key comes from a file or the environment, and half a setup is an error', async () => {
+  assert.equal(await appleFromEnv({}), undefined)
+  // Compose passes unset values on as empty.
+  assert.equal(await appleFromEnv({ APPLE_KEY_ID: '', APPLE_ISSUER_ID: '', APPLE_KEY: '' }), undefined)
+  await assert.rejects(appleFromEnv({ APPLE_KEY_ID: 'KEY' }), /APPLE_ISSUER_ID/)
+  assert.ok(await appleFromEnv({ APPLE_KEY_ID: 'KEY', APPLE_ISSUER_ID: 'ISSUER', APPLE_KEY: key.privateKey.replaceAll('\n', '\\n') }))
 })
