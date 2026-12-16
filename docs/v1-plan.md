@@ -178,17 +178,17 @@ Read: parts of Adjust's iOS and Android SDKs, the AppsFlyer Flutter plugin and O
 await OpenMMP.init(
   sdkKey: 'omk_...',
   endpoint: Uri.parse('https://in.example.com'),
-  waitForTrackingDecision: const Duration(seconds: 60), // optional
 );
 await OpenMMP.start();
 
 OpenMMP.setUserId(uid);          // same ID RevenueCat uses
 OpenMMP.track('design_created', {'room': 'kitchen'});
-OpenMMP.setConsent(analytics: true, ads: false);
-OpenMMP.attribution.listen((a) => ...);
-OpenMMP.updateAppleConversion(fine: 12, coarse: Coarse.medium);
+OpenMMP.setConsent(analytics: true);
+final a = await OpenMMP.getAttribution();
 await OpenMMP.deleteMyData();
 ```
+
+Still to come, with the steps that need them: waiting for the tracking prompt and consent for ads (7), and `updateAppleConversion` (5).
 
 Rules the SDK keeps:
 
@@ -196,7 +196,9 @@ Rules the SDK keeps:
 - Never shows the tracking prompt. It only reads the status.
 - Install ID is a random UUID. iOS also keeps a marker in the Keychain, which survives deletion, so a reinstall is recognised. Android has no equivalent, so `is_reinstall` is null there.
 - Session: foreground after 30 minutes away.
-- Queue: SQLite, in order, 1,000 items at most. Oldest events drop first; the install never drops.
+- Existing users: the phone's own install date is sent too, because everyone who had the app before the SDK opens it "for the first time" after the update. Reports must leave them out (step 16).
+- Files are kept out of backups, so a backup restored on a second phone doesn't copy the install ID.
+- Queue: a plain file, one item per line, so the SDK needs no other package. In order, 1,000 items at most. Oldest events drop first; the install never drops.
 - The SDK key is write-only and can be extracted from any app, so the server treats everything it sends as a claim: rate limits, schema checks and a `test` environment. Signed requests come later.
 - Debug mode prints every payload, so anyone can see exactly what leaves the phone.
 

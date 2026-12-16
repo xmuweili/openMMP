@@ -1,0 +1,90 @@
+/// Open-source mobile attribution. See the README for setup.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import 'src/attribution.dart';
+import 'src/client.dart';
+import 'src/device.dart';
+import 'src/log.dart';
+import 'src/transport.dart';
+
+export 'src/attribution.dart' show Attribution, AttributionOutcome;
+
+/// Where an install is counted. Test installs are kept out of reports.
+enum OpenMMPEnvironment { production, test }
+
+/// Every method is safe to call at any time: errors are logged in debug builds
+/// and never reach the app. Use it from the main isolate only.
+abstract final class OpenMMP {
+  static Client? _client;
+
+  /// Prepares the SDK. Nothing is collected or sent until [start].
+  ///
+  /// [environment] is worked out when left out: debug builds, simulators,
+  /// emulators and TestFlight are `test`. Set it yourself for Google Play's
+  /// test tracks, which an app cannot detect.
+  static Future<void> init({
+    required String sdkKey,
+    required Uri endpoint,
+    OpenMMPEnvironment? environment,
+  }) =>
+      guard('init', () async {
+        if (_client != null) return log('init was already called');
+        WidgetsFlutterBinding.ensureInitialized();
+        final client = Client(
+          sdkKey: sdkKey,
+          endpoint: endpoint,
+          environment: environment?.name,
+          device: const ChannelDevice(),
+          transport: HttpTransport().send,
+        );
+        _client = client;
+        AppLifecycleListener(
+          onResume: client.resumed,
+          onHide: client.hidden,
+        );
+        await client.load();
+      });
+
+  /// Starts collecting. Call it on every launch, after asking for consent if
+  /// you need to. The install is recorded the first time the app is on screen.
+  static Future<void> start() => _with('start', (client) {
+        // Null means Flutter has not heard from the system yet. If the app is
+        // on screen, onResume follows.
+        final visible = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+        return client.start(visible: visible);
+      });
+
+  /// Links this install to your user. Use the same ID as in RevenueCat.
+  static Future<void> setUserId(String userId) => _with('setUserId', (client) => client.setUserId(userId));
+
+  /// Records an event. [properties] can hold anything JSON can, up to 16 KB.
+  static Future<void> track(String name, [Map<String, Object?> properties = const {}]) =>
+      _with('track', (client) => client.track(name, properties));
+
+  /// Remembered across launches. `false` stops collecting and discards what was
+  /// not sent yet. Without a call, [start] counts as agreement.
+  static Future<void> setConsent({required bool analytics}) =>
+      _with('setConsent', (client) => client.setConsent(analytics: analytics));
+
+  /// Where this install came from. Null while undecided or offline; ask again later.
+  static Future<Attribution?> getAttribution() =>
+      _with('getAttribution', (client) => client.getAttribution());
+
+  /// Deletes this install from the server and the phone and stops collecting
+  /// until `setConsent(analytics: true)`. Completes with false if the server
+  /// could not be reached; the SDK then tries again by itself.
+  static Future<bool> deleteMyData() async => await _with('deleteMyData', (client) => client.deleteMyData()) ?? false;
+
+  static Future<T?> _with<T>(String what, Future<T?> Function(Client) run) => guard(what, () async {
+        final client = _client;
+        if (client == null) {
+          log('$what was ignored: call OpenMMP.init first');
+          return null;
+        }
+        return run(client);
+      });
+}
