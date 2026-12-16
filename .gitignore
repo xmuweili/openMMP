@@ -3,6 +3,7 @@ node_modules/
 .wrangler/
 .env
 .env.*
+!.env.example
 .claude/
 
 # Internal planning notes, kept out of the public repo

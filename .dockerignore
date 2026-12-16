@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!openmmp.example.yaml
+!packages
+!server
+**/node_modules
+**/test
