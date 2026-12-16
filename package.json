@@ -15,9 +15,11 @@
     "check": "npm run typecheck && npm test"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "embedded-postgres": "17.12.0-beta.19",
+    "jsdom": "^31.3.0",
     "typescript": "^7.0.2"
   }
 }

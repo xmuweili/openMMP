@@ -45,6 +45,8 @@ Each item gets its own answer: `stored`, `duplicate` or `rejected`. Sending a ba
 
 `GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.
 
+Tracking a website is covered in [web.md](web.md).
+
 ## Not there yet
 
-Attribution sources (Apple Ads, referrers, web clicks) arrive with steps 7, 8 and 15 of the [plan](v1-plan.md#8-build-order). Until then every install is "unknown" or "organic". Advertising identifiers are not accepted yet.
+Attribution sources (Apple Ads, referrers, web clicks matched to installs) arrive with steps 7, 8 and 15 of the [plan](v1-plan.md#8-build-order). Until then every install is "unknown" or "organic". Advertising identifiers are not accepted yet.

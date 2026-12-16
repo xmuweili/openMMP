@@ -6,7 +6,7 @@ import { enqueue } from './jobs.ts'
 // iOS writes UUIDs in capitals; keep one spelling so text comparisons work.
 export const uuid = z.uuid().transform((value) => value.toLowerCase())
 // Postgres text cannot hold a NUL character.
-const text = (max: number) => z.string().min(1).max(max).refine((value) => !value.includes('\0'), 'contains a NUL character')
+export const text = (max: number) => z.string().min(1).max(max).refine((value) => !value.includes('\0'), 'contains a NUL character')
 const time = z.iso.datetime({ offset: true }).transform((value) => new Date(value))
 
 const installItem = z.object({
