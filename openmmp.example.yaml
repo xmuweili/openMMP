@@ -1,0 +1,12 @@
+# How openMMP decides where an install came from.
+version: 1
+windows:
+  click: 7d
+  view: 1d
+  apple_ads_click: 30d
+priority: [click, view] # then most recent
+sources: [apple_adservices, meta_referrer, play_referrer, google_ads_api, web_click]
+# Everything that could be sending installs right now. If one of these can't
+# answer for an install, the install is "unknown" instead of "organic".
+# Allowed: apple_ads, google_ads, meta_ads, tiktok_ads, snap_ads, website
+running_channels: [website]
