@@ -51,15 +51,18 @@ Details live in the [issues](../../issues) and [milestones](../../milestones).
 ## Repository layout
 
 ```
-docs/    v1 plan, draft schema, milestone and resources
-site/    Landing page for openmmp.io
+server/            Ingest API, job queue, database migrations
+packages/engine/   Decides where an install came from, with a receipt
+scripts/           Development helpers
+docs/              v1 plan, development guide, milestone and resources
+site/              Landing page for openmmp.io
 ```
 
-More folders (server, SDKs, connectors) arrive with milestone 1.
+To run it, see the [development guide](docs/development.md). SDKs and connectors arrive later in milestone 1.
 
 ## Contributing
 
-The project is at the design stage, so the most useful contributions right now are:
+The project is at an early stage, so the most useful contributions right now are:
 
 - Telling us what you pay for attribution today and which features you actually use.
 - Experience with ad-network attribution APIs, especially Google's App Conversion Tracking API and Meta's Conversions API for app events.

@@ -4,6 +4,14 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "pg": "^8.23.1"
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.3",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7",
+    "@openmmp/engine": "*"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "create-app": "node src/create-app.ts"
   }
 }
