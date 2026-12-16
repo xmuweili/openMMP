@@ -247,9 +247,9 @@ Postbacks are anonymous. They are reported next to per-install results and never
 - **Facts and decisions are separate.** Facts are append-only; decisions can be dropped and rebuilt.
 - **The decision engine is a pure function** of signals and rules: no clock, no network. That makes replay exact and testing easy.
 - **No model in the attribution path.** Models read results and draft proposals. Every number comes from code.
-- **Tenant isolation** uses Postgres row-level security from the first migration, because `query` accepts SQL.
+- **Tenant isolation** uses Postgres row-level security from the first migration, because `query` accepts SQL. Each app has its own read-only database login, and the login's name decides what it sees. A session setting would not do: SQL can change settings.
 
-Draft tables: [v1-schema.sql](v1-schema.sql). It loads in Postgres, and one install decided under two rule versions with revenue joined to each has been tested.
+Tables: [0001_init.sql](../server/migrations/0001_init.sql).
 
 ```
 server/            ingest, jobs, MCP

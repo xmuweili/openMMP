@@ -1,9 +1,9 @@
--- openMMP v1 schema draft (PostgreSQL 16+).
+-- openMMP v1 schema (PostgreSQL 16+). Applied by server/src/migrate.ts.
 -- Rule: "facts" tables are append-only. "derived" tables can be dropped and
 -- rebuilt from facts plus a rule set. That is what makes replay possible.
 
-create schema if not exists mmp;
-set search_path to mmp;
+create schema mmp;
+set local search_path to mmp;
 
 -- Configuration ------------------------------------------------------------
 
@@ -33,9 +33,10 @@ create table rule_sets (
 -- Facts (append-only) ------------------------------------------------------
 
 create table installs (
-  install_id       uuid primary key,        -- created by the SDK
   app_id           uuid not null references apps,
-  first_open_at    timestamptz not null,    -- device clock
+  install_id       uuid not null,           -- created by the SDK
+  first_open_at    timestamptz not null,    -- corrected by clock_offset_ms
+  clock_offset_ms  bigint not null default 0, -- added to the device clock; subtract to undo
   received_at      timestamptz not null default now(),
   is_reinstall     boolean,                 -- null when it cannot be known
   app_version      text,
@@ -45,17 +46,19 @@ create table installs (
   tracking_status  text,                    -- authorized, denied, not_determined...
   environment      text not null default 'production'
                    check (environment in ('production','test')),
-  unique (app_id, install_id)
+  primary key (app_id, install_id)          -- per app: keys are public, IDs are claims
 );
 create index on installs (app_id, first_open_at);
 
 -- Advertising identifiers live apart so they can be deleted on their own.
 create table install_identifiers (
-  install_id  uuid not null references installs on delete cascade,
+  app_id      uuid not null,
+  install_id  uuid not null,
   kind        text not null check (kind in ('idfa','idfv','gaid','app_set_id')),
   value       text not null,
   seen_at     timestamptz not null default now(),
-  primary key (install_id, kind, value)
+  primary key (app_id, install_id, kind, value),
+  foreign key (app_id, install_id) references installs (app_id, install_id) on delete cascade
 );
 
 create table install_users (
@@ -63,7 +66,7 @@ create table install_users (
   install_id  uuid not null,
   user_id     text not null,                -- same ID used in RevenueCat
   linked_at   timestamptz not null,
-  primary key (install_id, user_id),
+  primary key (app_id, install_id, user_id),
   foreign key (app_id, install_id) references installs (app_id, install_id) on delete cascade
 );
 create index on install_users (app_id, user_id);
@@ -73,14 +76,15 @@ create table events (
   event_id     uuid not null,               -- created by the SDK, used to dedupe
   install_id   uuid not null,
   name         text not null,
-  occurred_at  timestamptz not null,
+  occurred_at  timestamptz not null,        -- corrected by clock_offset_ms
+  clock_offset_ms bigint not null default 0,
   received_at  timestamptz not null default now(),
   properties   jsonb not null default '{}',
   primary key (app_id, event_id),
   foreign key (app_id, install_id) references installs (app_id, install_id) on delete cascade
 );
 create index on events (app_id, name, occurred_at);
-create index on events (install_id, occurred_at);
+create index on events (app_id, install_id, occurred_at);
 
 -- Every piece of evidence about where an install came from, kept verbatim.
 create table signals (
@@ -103,9 +107,9 @@ create table signals (
   keyword_id   text,
   raw          jsonb not null,              -- response as received, secrets removed
   received_at  timestamptz not null default now(),
+  unique (app_id, install_id, signal_id),
   foreign key (app_id, install_id) references installs (app_id, install_id) on delete cascade
 );
-create index on signals (install_id);
 
 -- Web-to-app ---------------------------------------------------------------
 
@@ -195,15 +199,17 @@ create table attributions (
   rule_set_id        bigint not null,
   outcome            text not null check (outcome in
                        ('attributed','organic','unknown')),
-  winning_signal_id  bigint references signals on delete cascade,
+  winning_signal_id  bigint,
   network            text,
   campaign_id        text,
   campaign           text,
   -- The receipt: every signal considered, accepted or rejected, and why.
   receipt            jsonb not null,
   decided_at         timestamptz not null default now(),
-  primary key (install_id, rule_set_id),
+  primary key (app_id, install_id, rule_set_id),
   foreign key (app_id, install_id) references installs (app_id, install_id) on delete cascade,
+  foreign key (app_id, install_id, winning_signal_id)
+    references signals (app_id, install_id, signal_id) on delete cascade,
   foreign key (app_id, rule_set_id) references rule_sets (app_id, rule_set_id),
   check ((outcome = 'attributed') = (winning_signal_id is not null))
 );
@@ -224,3 +230,88 @@ create table proposals (
   created_at    timestamptz not null default now(),
   decided_at    timestamptz
 );
+
+-- Job queue ----------------------------------------------------------------
+
+create table jobs (
+  job_id        bigint generated always as identity primary key,
+  app_id        uuid not null references apps,
+  kind          text not null,
+  payload       jsonb not null default '{}',
+  status        text not null default 'queued' check (status in ('queued','failed')),
+  run_at        timestamptz not null default now(), -- pushed forward while a worker holds it
+  attempts      int not null default 0,
+  max_attempts  int not null default 10,
+  last_error    text,
+  created_at    timestamptz not null default now()
+);
+create index on jobs (run_at) where status = 'queued';
+
+-- Roles and isolation ------------------------------------------------------
+-- openmmp_server: the API and workers. Sees one app at a time, named by the
+--   mmp.app_id setting. Trusted code sets it; callers never send SQL as this role.
+-- openmmp_reader: parent of one login per app, for SQL written by a person or
+--   an agent. A setting would be no protection there, because SQL can change
+--   settings, so the app comes from the login's own name.
+
+do $$ begin
+  if not exists (select from pg_roles where rolname = 'openmmp_server') then
+    create role openmmp_server nologin;
+  end if;
+  if not exists (select from pg_roles where rolname = 'openmmp_reader') then
+    create role openmmp_reader nologin;
+  end if;
+  if not exists (select from pg_auth_members where roleid = 'openmmp_server'::regrole
+                 and member = current_user::regrole and set_option) then
+    execute format('grant openmmp_server to %I with set true', current_user);
+  end if;
+end $$;
+
+create function current_app() returns uuid language sql stable
+  as $$ select nullif(current_setting('mmp.app_id', true), '')::uuid $$;
+
+create function reader_app() returns uuid language sql stable
+  as $$ select substring(current_user::text from '^openmmp_reader_([0-9a-f]{32})$')::uuid $$;
+
+-- Finding the app behind a key has to happen before an app is selected.
+create function app_for_sdk_key(key_hash text) returns uuid
+  language sql stable security definer set search_path = ''
+  as $$ select app_id from mmp.apps where sdk_key_hash = key_hash $$;
+revoke execute on function app_for_sdk_key(text) from public;
+grant execute on function app_for_sdk_key(text) to openmmp_server;
+
+do $$ declare t text; begin
+  for t in select c.relname from pg_class c
+           where c.relnamespace = 'mmp'::regnamespace and c.relkind = 'r'
+  loop
+    execute format('alter table %I enable row level security', t);
+    if t <> 'jobs' then
+      execute format('create policy server on %I to openmmp_server
+                      using (app_id = (select mmp.current_app()))
+                      with check (app_id = (select mmp.current_app()))', t);
+      execute format('create policy reader on %I for select to openmmp_reader
+                      using (app_id = (select mmp.reader_app()))', t);
+    end if;
+  end loop;
+end $$;
+
+-- One worker serves every app.
+create policy server on jobs to openmmp_server using (true) with check (true);
+
+grant usage on schema mmp to openmmp_server, openmmp_reader;
+
+-- Facts are append-only, so the server cannot change them. Deleting an install
+-- on request is the one exception and cascades to everything about it.
+grant select, insert on all tables in schema mmp to openmmp_server;
+revoke insert on apps, rule_sets from openmmp_server;
+grant delete on installs to openmmp_server;
+grant update (install_id) on revenue_events to openmmp_server;
+grant update, delete on attributions, jobs to openmmp_server;
+grant update on proposals to openmmp_server;
+
+-- Readers get no advertising identifiers, key hashes or raw billing payloads.
+grant select on rule_sets, installs, install_users, events, signals, web_page_views,
+  web_clicks, apple_postbacks, reported_totals, attributions, proposals to openmmp_reader;
+grant select (app_id, name, platform, store_id, created_at) on apps to openmmp_reader;
+grant select (app_id, source, source_id, user_id, install_id, kind, product_id, amount_usd,
+  currency, amount_local, environment, occurred_at, received_at) on revenue_events to openmmp_reader;

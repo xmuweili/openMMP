@@ -11,7 +11,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/with-postgres.ts node --test \"{server,packages}/**/*.test.ts\"",
+    "test": "node scripts/with-postgres.ts node --test --test-concurrency=1 \"{server,packages}/**/*.test.ts\"",
     "check": "npm run typecheck && npm test"
   },
   "devDependencies": {
