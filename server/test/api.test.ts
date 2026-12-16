@@ -155,3 +155,12 @@ test('deleting an install removes it and its jobs, and keeps unlinked revenue', 
     (select count(*)::int from mmp.revenue_events where source_id = 'r1' and install_id is null) revenue`, [one.install_id])
   assert.deepEqual(rows, [{ installs: 0, events: 0, jobs: 0, revenue: 1 }])
 })
+
+test('when the app was first put on the phone is kept', async () => {
+  const old = install({ installed_at: ago(86_400 * 90) })
+  const unknown = install()
+  assert.deepEqual(await statuses([old, unknown]), ['stored', 'stored'])
+  const { rows } = await pool.query(
+    'select installed_at from mmp.installs where install_id = any($1) order by installed_at', [[old.install_id, unknown.install_id]])
+  assert.deepEqual(rows.map((row) => row.installed_at?.toISOString() ?? null), [(old as any).installed_at, null])
+})

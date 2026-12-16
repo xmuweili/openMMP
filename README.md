@@ -58,7 +58,7 @@ docs/              v1 plan, development guide, milestone and resources
 site/              Landing page for openmmp.io
 ```
 
-To run it, see the [development guide](docs/development.md). To track a website, see [website tracking](docs/web.md). SDKs and connectors arrive later in milestone 1.
+To run it, see the [development guide](docs/development.md). To track a website, see [website tracking](docs/web.md). An early [Flutter SDK](sdks/flutter/README.md) is there too. Connectors arrive later in milestone 1.
 
 ## Contributing
 

@@ -41,6 +41,8 @@ npm start -w @openmmp/server
 
 Each item gets its own answer: `stored`, `duplicate` or `rejected`. Sending a batch again is always safe. Retry on 429, any 5xx or no answer. Do not retry a rejected item. An install has to arrive before, or earlier in the same batch than, its events.
 
+An install may also carry `installed_at`, `is_reinstall`, `app_version`, `os_version`, `device_model`, `tracking_status` and `environment` (`production` or `test`).
+
 `sent_at` is the phone's clock at the moment of sending. If it differs from the server's by more than a minute, times are corrected and the correction is stored.
 
 `GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.

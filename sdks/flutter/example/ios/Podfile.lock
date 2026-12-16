@@ -1,0 +1,22 @@
+PODS:
+  - Flutter (1.0.0)
+  - openmmp (0.1.0):
+    - Flutter
+
+DEPENDENCIES:
+  - Flutter (from `Flutter`)
+  - openmmp (from `.symlinks/plugins/openmmp/ios`)
+
+EXTERNAL SOURCES:
+  Flutter:
+    :path: Flutter
+  openmmp:
+    :path: ".symlinks/plugins/openmmp/ios"
+
+SPEC CHECKSUMS:
+  Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
+  openmmp: 6dd282cc62dba33add56c5dac243b497789f6b85
+
+PODFILE CHECKSUM: 4d0b9b89b805b809b59f0fe64348cdac29c0e480
+
+COCOAPODS: 1.17.0

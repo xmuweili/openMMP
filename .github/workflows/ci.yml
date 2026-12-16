@@ -17,3 +17,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone --quiet --depth 1 --branch 3.41.6 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get && flutter analyze && flutter test
+        working-directory: sdks/flutter

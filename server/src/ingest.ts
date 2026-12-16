@@ -13,6 +13,7 @@ const installItem = z.object({
   type: z.literal('install'),
   install_id: uuid,
   first_open_at: time,
+  installed_at: time.nullish(),
   is_reinstall: z.boolean().nullish(),
   app_version: text(64).nullish(),
   os_version: text(64).nullish(),
@@ -103,10 +104,11 @@ async function store(
     const opened = correct(data.first_open_at)
     const { rowCount } = await db.query(
       `insert into mmp.installs (app_id, install_id, first_open_at, clock_offset_ms, is_reinstall, app_version,
-         os_version, device_model, country, tracking_status, environment)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict do nothing`,
+         os_version, device_model, country, tracking_status, environment, installed_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict do nothing`,
       [appId, data.install_id, opened.at, opened.offset, data.is_reinstall ?? null, data.app_version ?? null,
-        data.os_version ?? null, data.device_model ?? null, country, data.tracking_status ?? null, data.environment])
+        data.os_version ?? null, data.device_model ?? null, country, data.tracking_status ?? null, data.environment,
+        data.installed_at ? correct(data.installed_at).at : null])
     if (!rowCount) return { status: 'duplicate' }
     await enqueue(db, appId, 'decide', { install_id: data.install_id })
     return { status: 'stored' }

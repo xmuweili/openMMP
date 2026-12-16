@@ -1,0 +1,119 @@
+import AppTrackingTransparency
+import Flutter
+import Security
+import UIKit
+
+public class OpenmmpPlugin: NSObject, FlutterPlugin {
+  public static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "openmmp", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(OpenmmpPlugin(), channel: channel)
+  }
+
+  public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "describe":
+      do {
+        result(try describe())
+      } catch {
+        result(FlutterError(code: "describe", message: error.localizedDescription, details: nil))
+      }
+    case "markInstalled":
+      Mark.set()
+      result(nil)
+    case "clearMark":
+      Mark.clear()
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func describe() throws -> [String: Any?] {
+    let files = FileManager.default
+    var directory = try files.url(
+      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+    ).appendingPathComponent("openmmp", isDirectory: true)
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    // A backup restored on another phone must not bring this install's ID along.
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try directory.setResourceValues(values)
+
+    return [
+      "directory": directory.path,
+      "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+      "osVersion": UIDevice.current.systemVersion,
+      "model": model(),
+      "trackingStatus": trackingStatus(),
+      "installedAt": installedAt().map { Int($0.timeIntervalSince1970 * 1000) },
+      "isTest": isTest(),
+      "wasInstalledBefore": Mark.exists(),
+    ]
+  }
+
+  /// The system makes this folder when the app is installed, and updates keep it.
+  private func installedAt() -> Date? {
+    guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+    return try? documents.resourceValues(forKeys: [.creationDateKey]).creationDate
+  }
+
+  private func model() -> String {
+    if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return simulated }
+    var system = utsname()
+    uname(&system)
+    return withUnsafeBytes(of: &system.machine) { bytes in
+      String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    }
+  }
+
+  /// Reads the answer. Never asks the question.
+  private func trackingStatus() -> String {
+    guard #available(iOS 14, *) else { return "unavailable" }
+    switch ATTrackingManager.trackingAuthorizationStatus {
+    case .authorized: return "authorized"
+    case .denied: return "denied"
+    case .restricted: return "restricted"
+    case .notDetermined: return "not_determined"
+    @unknown default: return "unavailable"
+    }
+  }
+
+  private func isTest() -> Bool {
+    #if targetEnvironment(simulator)
+      return true
+    #else
+      // TestFlight and App Review use Apple's sandbox.
+      return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    #endif
+  }
+}
+
+/// A Keychain entry. It holds no identifier, only that the app was here, stays
+/// when the app is deleted, and never leaves this phone.
+private enum Mark {
+  private static let query: [CFString: Any] = [
+    kSecClass: kSecClassGenericPassword,
+    kSecAttrService: "io.openmmp",
+    kSecAttrAccount: "installed",
+  ]
+
+  /// Nil when the Keychain gives no answer, for example before the first unlock.
+  static func exists() -> Bool? {
+    switch SecItemCopyMatching(query as CFDictionary, nil) {
+    case errSecSuccess: return true
+    case errSecItemNotFound: return false
+    default: return nil
+    }
+  }
+
+  static func set() {
+    var item = query
+    item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    item[kSecValueData] = Data([1])
+    SecItemAdd(item as CFDictionary, nil)
+  }
+
+  static func clear() {
+    SecItemDelete(query as CFDictionary)
+  }
+}
