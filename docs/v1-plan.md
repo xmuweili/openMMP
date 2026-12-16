@@ -52,6 +52,7 @@ Each decision stores every signal considered, whether it was accepted, and why.
   "considered": [
     { "source": "apple_adservices", "verdict": "accepted", "reason": "click 3.2 days before install, window is 30 days" }
   ],
+  "unanswered": [],
   "rules_version": 4,
   "evidence": "deterministic"
 }
@@ -62,6 +63,8 @@ Three outcomes, never two:
 - **attributed**: a network or link identified the install.
 - **organic**: every source that could have claimed it answered no.
 - **unknown**: at least one source could not answer. Example: an iOS install while Meta ads are running, where Meta tells us nothing about individual installs.
+
+`unanswered` lists the running channels that gave no answer, so every "unknown" says why.
 
 Folding "unknown" into "organic" makes paid channels look worse than they are. We show it.
 
@@ -203,7 +206,7 @@ Native code is Swift and Kotlin under a thin Dart layer, so standalone SDKs can 
 
 | Source | Flow | Details that bite |
 |---|---|---|
-| Apple Ads | SDK gets a token, server posts it to Apple | Token lasts 24 hours. 404 can mean "too soon": retry three times, five seconds apart. Clicks up to 30 days, views within 24 hours |
+| Apple Ads | SDK gets a token, server posts it to Apple | Token lasts 24 hours. 404 can mean "too soon": retry three times, five seconds apart. Clicks up to 30 days, views within 24 hours. No click date unless the user allowed tracking, so an undated match counts only if our window is at least as long as Apple's |
 | Google Play referrer | SDK reads it once on first launch | Available for 90 days. Holds `gclid` and `utm_*` |
 | Meta referrer | SDK reads Meta's providers; server decrypts | AES-256-GCM with the app's key. `is_ct` 1 is a click, 0 a view. The key never ships in the app |
 | Website and links | Click ID from the web script | Per install on Android; on iOS see section 4 |
