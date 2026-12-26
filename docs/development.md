@@ -55,4 +55,4 @@ Tracking a website is covered in [web.md](web.md).
 
 ## Not there yet
 
-Attribution sources (Apple Ads, referrers, web clicks matched to installs) arrive with steps 7, 8 and 15 of the [plan](v1-plan.md#8-build-order). Until then every install is "unknown" or "organic". Advertising identifiers are not accepted yet.
+Attribution sources (Apple Ads, referrers, web clicks matched to installs) arrive with steps 7, 8 and 15 of the [plan](v1-plan.md#8-build-order). Until then every install is "unknown" or "organic". Advertising identifiers are not accepted, and v1 won't collect them.

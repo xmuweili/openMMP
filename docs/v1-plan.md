@@ -106,7 +106,7 @@ For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the 
 | `run_doctor` | Integration status with evidence | No |
 | `propose_change` | Files a rule change with its preview | Proposal only |
 
-Approval happens in the CLI or by merging the config change, never through MCP, so an agent cannot approve its own proposal. Advertising identifiers are not readable through MCP. Event properties and campaign names come from outside and are returned as data, marked untrusted, because they can carry instructions aimed at an agent.
+Approval happens in the CLI or by merging the config change, never through MCP, so an agent cannot approve its own proposal. Event properties and campaign names come from outside and are returned as data, marked untrusted, because they can carry instructions aimed at an agent.
 
 Ships with one prompt, **weekly brief**: what changed, what to scale, hold or stop, how strong the evidence is, and whether last week's advice worked. AppsFlyer reports a weekly performance report is the most common agent its customers set up, so this is the proven habit to start from.
 
@@ -170,6 +170,7 @@ Read: parts of Adjust's iOS and Android SDKs, the AppsFlyer Flutter plugin and O
 | Adjust reads Meta's own referrer from Facebook, Instagram and Facebook Lite, as well as Google Play's | Both. Meta's also covers view-through and later-session clicks, which Google Play's does not |
 | Adjust reads Huawei, Samsung, Xiaomi and Vivo store referrers | Not in v1 |
 | SDKs offer email, phone, name, IMEI and Android ID setters | Never collected |
+| SDKs read the advertising identifier | Not in v1, see [privacy](#privacy) |
 | OpenAttribution uses ClickHouse, a Kafka client and several services | One process and Postgres |
 
 ### Flutter API
@@ -285,7 +286,7 @@ site/  docs/
 ### Privacy
 
 - Country comes from the IP address; the address is not stored.
-- Advertising identifiers sit in their own table, are collected only with permission and expire after 90 days.
+- No advertising identifiers (Apple's IDFA, Google's advertising ID). None of the v1 sources needs one, and without them the SDK adds no tracking prompt. Step 18 sends events to Meta without one. If that matches too few people, the identifier can return as a setting that is off by default, collected only with permission, kept in its own table and deleted after 90 days.
 - No fingerprinting and no probabilistic matching.
 - Deleting an install removes its identifiers, events, signals and decisions. Revenue records stay without a link to the device, which needs a legal check before M2.
 
@@ -354,7 +355,7 @@ A network that misses its install count is marked unproven. It is not counted as
 
 ## 10. Not in v1
 
-Dashboard, deferred deep links beyond carrying a click ID, an A/B testing tool (the site picks versions; openMMP measures them), modelled matching, cost connectors, audiences, fraud scoring, other SDKs, accounts, billing, automatic budget changes.
+Dashboard, deferred deep links beyond carrying a click ID, an A/B testing tool (the site picks versions; openMMP measures them), advertising identifiers, modelled matching, cost connectors, audiences, fraud scoring, other SDKs, accounts, billing, automatic budget changes.
 
 Budget changes come later on purpose: an agent should earn that by having its past advice checked first. Proposals and the weekly brief start that record.
 

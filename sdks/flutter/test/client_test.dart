@@ -55,6 +55,7 @@ void main() {
   late Directory directory;
   late FakeDevice device;
   late FakeServer server;
+  final clients = <Client>[];
   var now = DateTime.utc(2026, 12, 16, 12);
 
   setUp(() async {
@@ -63,7 +64,13 @@ void main() {
     server = FakeServer();
     now = DateTime.utc(2026, 12, 16, 12);
   });
-  tearDown(() => directory.delete(recursive: true));
+  tearDown(() async {
+    for (final client in clients) {
+      await client.close();
+    }
+    clients.clear();
+    await directory.delete(recursive: true);
+  });
 
   /// A fresh process: nothing but the disk carries over.
   Future<Client> launch({bool start = true, bool visible = true}) async {
@@ -75,6 +82,7 @@ void main() {
       now: () => now,
       retryBase: const Duration(milliseconds: 20),
     );
+    clients.add(client);
     await client.load();
     if (start) await client.start(visible: visible);
     return client;
