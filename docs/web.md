@@ -59,7 +59,7 @@ The first ones take Apple one to two days. Then give the [server](deploy.md#appl
 
 If the Sales key may not look up the request, the server's log says so. Pass the ID that `--start` printed to the command as `--request`, and run it daily instead.
 
-The results are in `mmp.web_page_totals`: clicks, installs, purchases, sales and proceeds by page version, for each day, week and month.
+The results are in `mmp.web_page_totals`: clicks, installs, purchases, sales and proceeds by page version, for each day, week and month. Apple's daily totals for the whole app, without noise or hidden rows, are imported too, for [comparing](reconcile.md).
 
 ## Reading the numbers
 
@@ -67,7 +67,7 @@ The results are in `mmp.web_page_totals`: clicks, installs, purchases, sales and
 - **Use the month.** For the same reason, days do not add up to the week or month. Never add them together.
 - **Small numbers are fuzzy.** Apple adds noise, usually within 4 of the true count per row.
 - **Installs are first downloads within 24 hours of the click.** Later ones are not counted.
-- **Clicks use UTC days.** Apple does not say which time zone its days use.
+- **All days are UTC,** in App Analytics too.
 - **Android installs are exact.** The click ID travels through Google Play, and the [SDK](../sdks/flutter/README.md) reads it on first open. See [the report](report.md).
 
 ## What is collected

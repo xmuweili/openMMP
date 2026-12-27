@@ -35,5 +35,5 @@ export const appleImportJob = (pool: pg.Pool, apple: AppleAnalytics): Handler =>
   }
   const { imported, missing } = await importCampaignTotals(pool, appId, apple, request)
   if (imported > 0) console.log(`app ${appId}: ${imported} Apple reports imported`)
-  if (missing.length > 0) console.warn(`app ${appId}: Apple has no detailed report yet for ${missing.join(', ')}`)
+  if (missing.length > 0) console.warn(`app ${appId}: Apple has no report yet for ${missing.join(', ')}`)
 }

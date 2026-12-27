@@ -33,7 +33,7 @@ try {
   } else {
     const { imported, missing } = await importCampaignTotals(pool, appId, apple, request)
     console.log(`${imported} new report${imported === 1 ? '' : 's'} imported.`)
-    if (missing.length > 0) console.log(`Apple has no detailed report yet for: ${missing.join(', ')}.`)
+    if (missing.length > 0) console.log(`Apple has no report yet for: ${missing.join(', ')}.`)
     const rows = await withApp(pool, appId, async (db) => (await db.query(
       `select day::text as month, coalesce(page, campaign_token) as page, page_version as version, clicks::int, installs::float8,
          purchases::float8, revenue_usd::float8 as revenue_usd

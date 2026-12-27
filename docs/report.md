@@ -45,6 +45,6 @@ Apple gives no way to recognise a website visitor on iOS, only anonymous totals.
 - **`internal`** as a source means the visitor came from another page of your site.
 - **Anyone with the SDK key can send installs.** The key is in your app, so treat a sudden odd campaign with suspicion.
 
-To change how installs are credited, see [the rules](rules.md).
+To change how installs are credited, see [the rules](rules.md). If a number differs from what Apple or RevenueCat shows, see [why](reconcile.md).
 
 The report reads the view `mmp.install_sources`, one row per real install with the decision in force. Use it for your own SQL.

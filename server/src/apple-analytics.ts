@@ -1,4 +1,4 @@
-// Apple's App Store analytics reports: downloads and sales by campaign token.
+// Apple's App Store analytics reports: downloads and sales, in total and by campaign token.
 // https://developer.apple.com/documentation/analytics-reports
 import { sign } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
@@ -139,28 +139,36 @@ export function parseTable(source: string): Record<string, string>[] {
 type Metric = 'installs' | 'redownloads' | 'purchases' | 'revenue' | 'proceeds'
 interface Report {
   name: RegExp
+  title: string
+  reporter: 'app_store_campaign' | 'app_store'
   metrics: Metric[]
   read: (row: Record<string, string>) => Partial<Record<Metric, string | undefined>>
 }
 
-// Only the detailed reports have the campaign column.
-const REPORTS: Report[] = [{
-  name: /^app (store )?downloads detailed$/i,
+const DOWNLOADS: Pick<Report, 'metrics' | 'read'> = {
   metrics: ['installs', 'redownloads'],
   read: (row) => {
     const type = row['download type']?.toLowerCase()
     return type === 'first-time download' ? { installs: row.counts } : type === 'redownload' ? { redownloads: row.counts } : {}
   },
-}, {
-  name: /^app store purchases detailed$/i,
+}
+const PURCHASES: Pick<Report, 'metrics' | 'read'> = {
   metrics: ['purchases', 'revenue', 'proceeds'],
   read: (row) => ({ purchases: row.purchases, revenue: row['sales in usd'], proceeds: row['proceeds in usd'] }),
-}]
+}
+// Only the detailed reports have the campaign column. In exchange Apple adds noise to them and
+// leaves out small rows, so the app's own totals, to compare with, come from the standard ones.
+const REPORTS: Report[] = [
+  { name: /^app (store )?downloads detailed$/i, title: 'downloads by campaign', reporter: 'app_store_campaign', ...DOWNLOADS },
+  { name: /^app store purchases detailed$/i, title: 'sales by campaign', reporter: 'app_store_campaign', ...PURCHASES },
+  { name: /^app (store )?downloads standard$/i, title: 'downloads', reporter: 'app_store', ...DOWNLOADS },
+  { name: /^app store purchases standard$/i, title: 'sales', reporter: 'app_store', ...PURCHASES },
+]
 
 export interface Total { day: string; campaign: string; metric: Metric; value: number }
 
-/** Adds a report's rows up by day and campaign. Campaign '' is everything without one. */
-export function addUp(report: Report, rows: Record<string, string>[]): Total[] {
+/** Adds a report's rows up by day and campaign. Campaign '' is everything without one. The days given are there even without a row. */
+export function addUp(report: Report, rows: Record<string, string>[], days: string[] = []): Total[] {
   const totals = new Map<string, Total>()
   const add = (day: string, campaign: string, metric: Metric, value: number) => {
     const key = JSON.stringify([day, campaign, metric])
@@ -168,21 +176,26 @@ export function addUp(report: Report, rows: Record<string, string>[]): Total[] {
     total.value += value
     totals.set(key, total)
   }
+  for (const day of days) for (const metric of report.metrics) add(day, '', metric, 0)
   for (const row of rows) {
     const day = row.date
-    if (!day || !/^\d{4}-\d\d-\d\d$/.test(day) || row.campaign === undefined) {
-      throw new Error(`the report has no usable ${row.campaign === undefined ? 'Campaign' : 'Date'} column; Apple may have changed it`)
+    const campaign = report.reporter === 'app_store' ? '' : row.campaign
+    if (!day || !/^\d{4}-\d\d-\d\d$/.test(day) || campaign === undefined) {
+      throw new Error(`the report has no usable ${campaign === undefined ? 'Campaign' : 'Date'} column; Apple may have changed it`)
     }
     // Always present, so a campaign that a newer report leaves out stops showing its old number.
     for (const metric of report.metrics) add(day, '', metric, 0)
     for (const [metric, value] of Object.entries(report.read(row))) {
       const number = value === undefined || value === '' ? NaN : Number(value)
       if (!Number.isFinite(number)) throw new Error(`the report has no usable number for ${metric}; Apple may have changed it`)
-      add(day, row.campaign.trim().toLowerCase(), metric as Metric, number)
+      add(day, campaign.trim().toLowerCase(), metric as Metric, number)
     }
   }
   return [...totals.values()]
 }
+
+/** The days a daily report of this date covers: it is final for the first and early for the second. */
+const daysOf = (processed: string) => [2, 1].map((back) => new Date(Date.parse(processed) - back * 86_400_000).toISOString().slice(0, 10))
 
 const PERIODS: Record<string, string> = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month' }
 
@@ -196,22 +209,24 @@ export async function importCampaignTotals(
   for (const report of REPORTS) {
     const found = available.find(({ attributes }) => report.name.test(attributes.name))
     if (!found) {
-      missing.push(report.metrics[0]!)
+      missing.push(report.title)
       continue
     }
     const done = new Set(await withApp(pool, appId, async (db) => (await db.query<{ instance: string }>(
       `select distinct period || ' ' || as_of::text as instance from mmp.reported_totals
-       where reporter = 'app_store_campaign' and metric = $1`, [report.metrics[0]])).rows.map((row) => row.instance)))
+       where reporter = $1 and metric = $2`, [report.reporter, report.metrics[0]])).rows.map((row) => row.instance)))
     for (const { id, attributes } of await apple.instances(found.id)) {
       const period = PERIODS[attributes.granularity]
       if (!period || done.has(`${period} ${attributes.processingDate}`)) continue
-      const totals = addUp(report, await apple.rows(id))
+      const isExact = report.reporter === 'app_store'
+      if (isExact && period !== 'day') continue // these days do add up to any period
+      const totals = addUp(report, await apple.rows(id), isExact ? daysOf(attributes.processingDate) : [])
       await withApp(pool, appId, (db) => db.query(
         `insert into mmp.reported_totals (app_id, reporter, period, as_of, day, campaign_id, metric, value)
-         select $1, 'app_store_campaign', $2, $3, t.day, t.campaign, t.metric, round(t.value, 4)
+         select $1, $5, $2, $3, t.day, t.campaign, t.metric, round(t.value, 4)
          from jsonb_to_recordset($4) as t (day date, campaign text, metric text, value numeric)
          on conflict do nothing`,
-        [appId, period, attributes.processingDate, JSON.stringify(totals)]))
+        [appId, period, attributes.processingDate, JSON.stringify(totals), report.reporter]))
       imported++
     }
   }

@@ -93,7 +93,7 @@ test('old and new clients can both use it', async () => {
   assert.ok(hello.result.instructions.length < 2000)
   assert.ok(!hello.result.capabilities.tools.listChanged, 'clients would ask for updates that never come')
   const { tools } = (await rpc('tools/list')).result
-  assert.deepEqual(tools.map((tool: { name: string }) => tool.name), ['report', 'explain_install', 'run_doctor', 'replay_preview', 'query', 'describe_schema'])
+  assert.deepEqual(tools.map((tool: { name: string }) => tool.name), ['report', 'reconcile', 'explain_install', 'run_doctor', 'replay_preview', 'query', 'describe_schema'])
   assert.ok(tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint))
   assert.match((await rpc('prompts/get', { name: 'weekly_brief' })).result.messages[0].content.text, /Scale, Hold or Stop/)
 
@@ -111,7 +111,7 @@ test('old and new clients can both use it', async () => {
 
 test('a key shows one app, whichever tool is used', async () => {
   const all = JSON.stringify([
-    (await call('report')).body, (await call('run_doctor')).body, (await call('explain_install', { id: a.install })).body,
+    (await call('report')).body, (await call('reconcile')).body, (await call('run_doctor')).body, (await call('explain_install', { id: a.install })).body,
     ...await Promise.all(['installs', 'install_sources', 'install_users', 'events', 'revenue', 'rule_sets'].map(async (table) => {
       const { body } = await query(`select * from mmp.${table}`)
       assert.equal(body.rows.length, 1, table)
@@ -314,6 +314,8 @@ test('every tool answers for an app with nothing in it, and says what is wrong w
   assert.deepEqual([body.rows, body.totals.revenue_received_usd], [[], null])
   assert.match(body.notes.join(' '), /No install has arrived yet/)
   assert.match((await call('explain_install', { id: 'nobody' }, key)).body.note, /setUserId/)
+  assert.deepEqual((await call('reconcile', {}, key)).body.not_compared.map((one: { compare: string }) => one.compare), ['revenue'])
+  assert.match((await call('reconcile', { revenuecat_revenue_usd: 5 }, key)).body.error, /give from and to/)
   const doctor = (await call('run_doctor', {}, key)).body
   assert.deepEqual([doctor.app.id, doctor.green, doctor.checks[1].state], [appId, false, 'waiting'])
   assert.deepEqual((await query('select * from mmp.install_sources', key)).body.rows, [])

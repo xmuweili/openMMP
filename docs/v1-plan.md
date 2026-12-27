@@ -87,7 +87,7 @@ running_channels: [website, apple_ads from 2026-12-27]   # decides organic versu
 
 ### Reconcile
 
-For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the stores and RevenueCat side by side, then sort the gap into named causes: time zone, click date versus install date, window, view-through, reinstall, tracking denied, late postback, test traffic. Whatever is left is reported as **unexplained**, with its size. The arithmetic is code; a model may write the summary but never the numbers.
+For a period, [reconcile](reconcile.md) puts openMMP beside Apple Ads, the App Store and RevenueCat, then sorts the gap into named causes the data proves: reinstall, had the app before the SDK, test build, the rules, day and time zone, not linked to an install, another store. Whatever is left is reported as **unexplained**, with its size and sign, never guessed at. The arithmetic is code; a model may write the summary but never the numbers. Apple's postbacks join in when step 5 stores them.
 
 ### Doctor
 
@@ -106,7 +106,7 @@ For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the 
 | `run_doctor` | Integration status with evidence | No |
 | `propose_change` | Files a rule change with its preview | Proposal only |
 
-`report`, `explain_install`, `query` and `describe_schema` came with step 11, `run_doctor` with step 10, `replay_preview` with step 12. `reconcile` comes with step 13.
+`report`, `explain_install`, `query` and `describe_schema` came with step 11, `run_doctor` with step 10, `replay_preview` with step 12, `reconcile` with step 13.
 
 Approval happens in the CLI or by merging the config change, never through MCP, so an agent cannot approve its own proposal. Event properties and campaign names come from outside and are returned as data, marked untrusted, because they can carry instructions aimed at an agent.
 

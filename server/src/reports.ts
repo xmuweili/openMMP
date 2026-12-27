@@ -3,15 +3,15 @@ import { z } from 'zod'
 import { withApp, type Client } from './db.ts'
 import { RequestError } from './turns.ts'
 
-const DAY = 86_400_000
+export const DAY = 86_400_000
 /** How long a new install gets to pay before versions or campaigns are compared. */
 const WINDOW_DAYS = 14
 const MAX_ROWS = 40
 /** Below this many paying installs, a ranking is mostly luck. */
 const MIN_PAYERS = 10
 
-const time = (day: string) => Date.parse(`${day}T00:00:00Z`)
-const day = (at: Date | number) => new Date(at).toISOString().slice(0, 10)
+export const time = (day: string) => Date.parse(`${day}T00:00:00Z`)
+export const day = (at: Date | number) => new Date(at).toISOString().slice(0, 10)
 
 export const reportInput = z.strictObject({
   by: z.enum(['campaign', 'page', 'version', 'source', 'network']).default('campaign'),

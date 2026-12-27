@@ -17,7 +17,7 @@ after(() => pool.end())
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const key = { keyId: 'KEY', issuerId: 'ISSUER', privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() }
 
-type Instance = { report: 'downloads' | 'purchases'; granularity: string; processingDate: string; files: string[] }
+type Instance = { report: 'downloads' | 'purchases' | 'exact-installs' | 'exact-sales'; granularity: string; processingDate: string; files: string[] }
 /** Answers like Apple's API, one instance per page to exercise paging. */
 function fakeApple(instances: Instance[]) {
   const requests: string[] = []
@@ -42,8 +42,8 @@ function fakeApple(instances: Instance[]) {
       return Response.json({ data: [{ id: 'stopped', attributes: { stoppedDueToInactivity: true } }, { id: 'live', attributes: { stoppedDueToInactivity: false } }] })
     }
     if (to.pathname.endsWith('/reports')) {
-      return Response.json({ data: ['App Downloads Standard', 'App Downloads Detailed', 'App Store Purchases Detailed']
-        .map((name) => ({ id: /purchases/i.test(name) ? 'purchases' : /detailed/i.test(name) ? 'downloads' : 'wrong', attributes: { name } })) })
+      return Response.json({ data: Object.entries({ 'App Downloads Standard': 'exact-installs', 'App Downloads Detailed': 'downloads',
+        'App Store Purchases Standard': 'exact-sales', 'App Store Purchases Detailed': 'purchases' }).map(([name, id]) => ({ id, attributes: { name } })) })
     }
     if (to.pathname.endsWith('/instances')) {
       const mine = instances.map((instance, i) => ({ instance, i })).filter(({ instance }) => to.pathname.includes(instance.report))
@@ -110,6 +110,23 @@ test('a newer report replaces the older one for the same day, even for campaigns
   await importCampaignTotals(pool, appId, fakeApple([second, first]).apple, 'live')
   assert.deepEqual((await totals(appId, 'day')).map((row) => [row.day, row.page_version, row.installs]), [
     ['2026-11-14', 'b', 9], ['2026-11-15', 'a', null], ['2026-11-15', 'b', 8]])
+})
+
+test("Apple's exact totals are kept apart, by day, and a quiet day is zero", async () => {
+  const appId = await appWithClicks()
+  const exact = { granularity: 'DAILY', processingDate: '2026-11-17' }
+  const { apple } = fakeApple([
+    { ...exact, report: 'exact-installs', files: ['Date\tDownload Type\tCounts\n2026-11-16\tFirst-time download\t3\n2026-11-16\tRedownload\t2\n2026-11-16\tAuto-update\t90\n'] },
+    { ...exact, report: 'exact-sales', files: ['Date\tPurchases\tSales in USD\tProceeds in USD\n'] },
+    { ...exact, report: 'exact-sales', granularity: 'MONTHLY', files: ['not read'] },
+  ])
+  assert.deepEqual(await importCampaignTotals(pool, appId, apple, 'live'), { imported: 2, missing: [] })
+  const { rows } = await pool.query(`select day::text, metric, value::float8 as value from mmp.reported_totals where app_id = $1 and reporter = 'app_store' and metric in ('installs', 'redownloads', 'revenue') order by 1, 2`, [appId])
+  assert.deepEqual(rows.map((row) => [row.day, row.metric, row.value]), [
+    ['2026-11-15', 'installs', 0], ['2026-11-15', 'redownloads', 0], ['2026-11-15', 'revenue', 0],
+    ['2026-11-16', 'installs', 3], ['2026-11-16', 'redownloads', 2], ['2026-11-16', 'revenue', 0]])
+  assert.ok((await totals(appId, 'day')).every((row) => row.installs === null), 'the campaign view does not take them in')
+  assert.equal((await importCampaignTotals(pool, appId, apple, 'live')).imported, 0, 'an empty report is not fetched again')
 })
 
 test('a report that changed shape fails loudly and stores nothing', async () => {
