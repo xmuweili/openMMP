@@ -68,7 +68,7 @@ The results are in `mmp.web_page_totals`: clicks, installs, purchases, sales and
 - **Small numbers are fuzzy.** Apple adds noise, usually within 4 of the true count per row.
 - **Installs are first downloads within 24 hours of the click.** Later ones are not counted.
 - **Clicks use UTC days.** Apple does not say which time zone its days use.
-- **Android has clicks only, for now.** The click ID travels in the Play referrer, and the SDK will read it (steps 8 and 15).
+- **Android installs are exact.** The click ID travels through Google Play, and the [SDK](../sdks/flutter/README.md) reads it on first open. They are in `mmp.attributions`, not yet in this view.
 
 ## What is collected
 

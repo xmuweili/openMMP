@@ -49,6 +49,15 @@ An install may also carry `installed_at`, `is_reinstall`, `app_version`, `os_ver
 
 For Apple Ads, an iOS install can be followed by `{ "type": "apple_ads", "install_id": "<uuid>", "token": "<AdServices token>" }`. The server asks Apple which ad it was, and again for up to a day if Apple isn't ready. The receipt can change when the answer arrives. Tokens are not kept.
 
+An Android install can be followed by what the phone knows about its source:
+
+```json
+{ "type": "play_referrer", "install_id": "<uuid>", "referrer": "utm_source=...", "clicked_at": "2026-12-15T11:58:00Z" }
+{ "type": "meta_referrer", "install_id": "<uuid>", "referrer": "{...}", "is_click": true, "engaged_at": "2026-12-15T11:58:00Z" }
+```
+
+A `meta_referrer` with a null `referrer` means Meta's apps were asked and know of no ad.
+
 `sent_at` is the phone's clock at the moment of sending. If it differs from the server's by more than a minute, times are corrected and the correction is stored.
 
 `GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.
@@ -57,4 +66,4 @@ Tracking a website is covered in [web.md](web.md).
 
 ## Not there yet
 
-Apple Ads is the only source that can attribute an install so far. Referrers and web clicks matched to installs arrive with steps 8 and 15 of the [plan](v1-plan.md#8-build-order). Advertising identifiers are not accepted, and v1 won't collect them.
+On iOS only Apple Ads can attribute an install so far. Website visitors who paste a code or sign in follow with step 15 of the [plan](v1-plan.md#8-build-order), Google Ads campaigns with step 18. Advertising identifiers are not accepted, and v1 won't collect them.

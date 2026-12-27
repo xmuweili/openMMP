@@ -33,13 +33,15 @@ abstract interface class Device {
   Future<void> markInstalled();
   Future<void> clearMark();
 
-  /// Apple's proof of which ad led here, readable by Apple only. Null where
-  /// there is none; throws when asking again later may help.
-  Future<String?> appleAdsToken();
+  /// What the system knows about how the app got here, as items for the server:
+  /// Apple's token on iOS, the referrers of Google Play and Meta on Android.
+  /// Throws when asking again later may help.
+  Future<List<Map<String, Object?>>> evidence();
 }
 
 class ChannelDevice implements Device {
-  const ChannelDevice();
+  const ChannelDevice({this.metaAppId});
+  final String? metaAppId;
   static const _channel = MethodChannel('openmmp');
 
   @override
@@ -63,5 +65,14 @@ class ChannelDevice implements Device {
   @override
   Future<void> clearMark() => _channel.invokeMethod('clearMark');
   @override
-  Future<String?> appleAdsToken() => _channel.invokeMethod<String>('appleAdsToken');
+  Future<List<Map<String, Object?>>> evidence() async => [
+        for (final item in await _channel.invokeListMethod<Map<Object?, Object?>>('evidence', {'metaAppId': metaAppId}) ?? const [])
+          {
+            for (final MapEntry(:key, :value) in item.entries)
+              // Both platforms send times as seconds.
+              '$key': key is String && key.endsWith('_at') && value is int
+                  ? DateTime.fromMillisecondsSinceEpoch(value * 1000, isUtc: true).toIso8601String()
+                  : value,
+          },
+      ];
 }

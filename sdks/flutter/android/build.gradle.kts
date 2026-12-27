@@ -50,3 +50,7 @@ android {
         minSdk = 24
     }
 }
+
+dependencies {
+    implementation("com.android.installreferrer:installreferrer:2.2")
+}

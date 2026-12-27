@@ -310,7 +310,7 @@ Each step is one pull request that can be reviewed alone. Sizes are rough: S abo
 | 12 | `replay` | S | Preview matches a full recompute exactly |
 | 13 | `reconcile` with Apple Ads, App Store and RevenueCat totals | M | Seeded gaps are sorted into the right causes |
 | 14 | Web script, click endpoint and Apple campaign-token import | M | Revenue by page version from Apple's totals, before any app release |
-| 15 | Web click signals in the SDK: referrer, paste, account link | M | A test click on Android and one by paste on iOS each produce a receipt |
+| 15 | Web click signals in the SDK on iOS: paste, account link (Android's referrer came with 8) | M | A click by paste on iOS produces a receipt |
 | 16 | Report by page, version and source | S | Measured, totals-only and unknown shares add up to Apple's count |
 | 17 | First app, two weeks live | — | Exit test below |
 | 18 | Google Ads source, Meta event send-back | M | Starts when Google approves and Meta campaigns run |

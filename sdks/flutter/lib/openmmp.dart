@@ -26,10 +26,14 @@ abstract final class OpenMMP {
   /// [environment] is worked out when left out: debug builds, simulators,
   /// emulators and TestFlight are `test`. Set it yourself for Google Play's
   /// test tracks, which an app cannot detect.
+  ///
+  /// [metaAppId] is your Facebook app ID. With it, the SDK can read what Meta's
+  /// apps know about an install on Android.
   static Future<void> init({
     required String sdkKey,
     required Uri endpoint,
     OpenMMPEnvironment? environment,
+    String? metaAppId,
   }) =>
       guard('init', () async {
         if (_client != null) return log('init was already called');
@@ -38,7 +42,7 @@ abstract final class OpenMMP {
           sdkKey: sdkKey,
           endpoint: endpoint,
           environment: environment?.name,
-          device: const ChannelDevice(),
+          device: ChannelDevice(metaAppId: metaAppId),
           transport: HttpTransport().send,
         );
         _client = client;

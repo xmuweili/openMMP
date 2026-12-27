@@ -137,7 +137,7 @@ test('an install deleted while waiting stays deleted', async () => {
 test('tokens are refused from Android apps, for unknown installs, and when malformed', async () => {
   const id = randomUUID()
   await send([{ type: 'install', install_id: id, first_open_at: new Date() }], android.sdkKey)
-  assert.match((await send([token(id)], android.sdkKey))[0]!.error!, /iOS/)
+  assert.match((await send([token(id)], android.sdkKey))[0]!.error!, /only for ios/)
   assert.match((await send([token(randomUUID())]))[0]!.error!, /unknown install/)
   assert.match((await send([token(await open(), 'not a token')]))[0]!.error!, /token/)
 })
