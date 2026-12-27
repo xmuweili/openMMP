@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { originValidationResponse } from '@modelcontextprotocol/server'
+import type { Rules } from '@openmmp/engine'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type pg from 'pg'
 import type { ZodError } from 'zod'
+import { POSTBACK_PATHS, storePostback } from './apple-postbacks.ts'
 import { hashKey } from './apps.ts'
 import { withApp, withoutApp } from './db.ts'
+import { decideInstalls } from './decide-install.ts'
 import { envelope, ingest, uuid } from './ingest.ts'
 import { createMcp } from './mcp.ts'
 import { RateLimit } from './rate-limit.ts'
@@ -95,6 +98,21 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
     return mcp.fetch(c.req.raw, { authInfo: { token: '', clientId: appId, scopes: [] } })
   })
 
+  // iPhones send these, through the domain named in the app (edge/). There is no key: Apple's signature
+  // says what is real. Apple tries again only without a 200, so that comes after storing.
+  const unsigned = new RateLimit(100, 3_600_000)
+  for (const [path, schema] of Object.entries(POSTBACK_PATHS)) {
+    api.post(path, bodyLimit({ maxSize: 4096, onError: (c) => c.json({ error: 'body is larger than 4 KB' }, 413) }), async (c) => {
+      const body: unknown = await c.req.json().catch(() => undefined)
+      const postback = schema.safeParse(body)
+      if (!postback.success) return c.json({ error: describe(postback.error) }, 400)
+      // Anyone can send these, so they may not fill the disk. 500, because it is the one answer after
+      // which Apple promises to send both kinds again, should they be real after all.
+      if (postback.data.problem && !unsigned.allow('all')) return c.json({ error: 'too many without a valid signature' }, 500)
+      return c.json({ status: await storePostback(pool, postback.data, body), signature_valid: !postback.data.problem })
+    })
+  }
+
   // Not limited once the key is right: every customer's event comes from the same few addresses.
   // RevenueCat takes any answer but exactly 200 for a failure and sends the event again.
   api.post('/v1/webhooks/revenuecat/:app', bodyLimit({ maxSize: 1_000_000, onError: tooLarge }), async (c) => {
@@ -128,16 +146,26 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
 
   const installId = (c: Context) => uuid.safeParse(c.req.param('id')).data
 
+  // Anyone with the public key can say that their install belongs to any user. So matches by user
+  // ID are left out here, as if there were none, or this would tell when that user tapped a link.
   api.get('/v1/installs/:id/attribution', async (c) => {
     const id = installId(c)
-    const row = id && await withApp(pool, c.get('appId'), async (db) => (await db.query(
-      `select a.receipt, r.version as rules_version, a.decided_at
-       from mmp.installs i
-       left join (mmp.attributions a join mmp.rule_sets r using (app_id, rule_set_id)) using (app_id, install_id)
-       where install_id = $1 order by r.activated_at desc nulls last limit 1`, [id])).rows[0])
-    if (!row) return c.json({ error: 'unknown install' }, 404)
-    if (!row.receipt) return c.json({ status: 'pending' }, 202)
-    return c.json({ status: 'decided', ...row.receipt, rules_version: row.rules_version, decided_at: row.decided_at })
+    const appId = c.get('appId')
+    const found = id && await withApp(pool, appId, async (db) => {
+      const install = (await db.query<{ version: number | null; rules: Rules | null }>(
+        `select r.version, r.rules
+         from mmp.installs i
+         left join (mmp.attributions a join mmp.rule_sets r using (app_id, rule_set_id)) using (app_id, install_id)
+         where install_id = $1 order by r.activated_at desc nulls last limit 1`, [id])).rows[0]
+      if (!install) return undefined
+      const [decided] = install.rules ? await decideInstalls(db, appId, [id], install.rules, true) : []
+      return { version: install.version, receipt: decided?.receipt }
+    })
+    if (!found) return c.json({ error: 'unknown install' }, 404)
+    if (!found.receipt) return c.json({ status: 'pending' }, 202)
+    // Signals are numbered across all installs, so a gap in the numbers would show that one was left out.
+    const considered = found.receipt.considered.map(({ signal_id: _, ...rest }) => rest)
+    return c.json({ status: 'decided', ...found.receipt, considered, rules_version: found.version })
   })
 
   // Answers the same whether or not the install existed, so a retry succeeds.
@@ -147,6 +175,7 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
       await withApp(pool, c.get('appId'), async (db) => {
         await db.query('update mmp.revenue_events set install_id = null where install_id = $1', [id])
         await db.query(`delete from mmp.jobs where app_id = $1 and payload->>'install_id' = $2`, [c.get('appId'), id])
+        await db.query('delete from mmp.web_click_users where user_id in (select user_id from mmp.install_users where install_id = $1)', [id])
         await db.query('delete from mmp.installs where install_id = $1', [id])
       })
     }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class DeviceInfo {
@@ -37,7 +38,16 @@ abstract interface class Device {
   /// Apple's token on iOS, the referrers of Google Play and Meta on Android.
   /// Throws when asking again later may help.
   Future<List<Map<String, Object?>>> evidence();
+
+  /// Whether a web link was copied. iOS 16 and later say so without showing us
+  /// the link or asking the user. False elsewhere.
+  Future<bool> hasLink();
+
+  /// For Apple's anonymous ad reports. Nothing happens on other systems.
+  Future<void> updateAppleConversion(AppleConversion value);
 }
+
+typedef AppleConversion = ({int fine, String coarse, bool lock});
 
 class ChannelDevice implements Device {
   const ChannelDevice({this.metaAppId});
@@ -64,6 +74,16 @@ class ChannelDevice implements Device {
   Future<void> markInstalled() => _channel.invokeMethod('markInstalled');
   @override
   Future<void> clearMark() => _channel.invokeMethod('clearMark');
+  @override
+  Future<bool> hasLink() async =>
+      defaultTargetPlatform == TargetPlatform.iOS && (await _channel.invokeMethod<bool>('hasLink') ?? false);
+
+  @override
+  Future<void> updateAppleConversion(AppleConversion value) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    await _channel.invokeMethod<void>('updateAppleConversion', {'fine': value.fine, 'coarse': value.coarse, 'lock': value.lock});
+  }
+
   @override
   Future<List<Map<String, Object?>>> evidence() async => [
         for (final item in await _channel.invokeListMethod<Map<Object?, Object?>>('evidence', {'metaAppId': metaAppId}) ?? const [])

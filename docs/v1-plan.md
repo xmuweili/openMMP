@@ -87,7 +87,7 @@ running_channels: [website, apple_ads from 2026-12-27]   # decides organic versu
 
 ### Reconcile
 
-For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the stores and RevenueCat side by side, then sort the gap into named causes: time zone, click date versus install date, window, view-through, reinstall, tracking denied, late postback, test traffic. Whatever is left is reported as **unexplained**, with its size. The arithmetic is code; a model may write the summary but never the numbers.
+For a period, [reconcile](reconcile.md) puts openMMP beside Apple Ads, the App Store and RevenueCat, then sorts the gap into named causes the data proves: reinstall, had the app before the SDK, test build, the rules, day and time zone, not linked to an install, another store. Whatever is left is reported as **unexplained**, with its size and sign, never guessed at. The arithmetic is code; a model may write the summary but never the numbers. Apple's postbacks join in when step 5 stores them.
 
 ### Doctor
 
@@ -106,7 +106,7 @@ For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the 
 | `run_doctor` | Integration status with evidence | No |
 | `propose_change` | Files a rule change with its preview | Proposal only |
 
-`report`, `explain_install`, `query` and `describe_schema` came with step 11, `run_doctor` with step 10, `replay_preview` with step 12. `reconcile` comes with step 13.
+`report`, `explain_install`, `query` and `describe_schema` came with step 11, `run_doctor` with step 10, `replay_preview` with step 12, `reconcile` with step 13.
 
 Approval happens in the CLI or by merging the config change, never through MCP, so an agent cannot approve its own proposal. Event properties and campaign names come from outside and are returned as data, marked untrusted, because they can carry instructions aimed at an agent.
 
@@ -141,7 +141,7 @@ What works instead. **Decided: v1 ships all of these** (Apple's totals, account 
 |---|---|---|---|
 | **App Store campaign tokens** | The web script puts a short code for the page and version in the `ct=` token Apple already supports, which holds 30 characters. Apple reports downloads, sales and subscriptions per token. openMMP imports downloads and sales, and looks the code up | All iOS installs from the site, as totals | Totals only. Apple counts first downloads within 24 hours of the click, leaves out rows with fewer than 5 users and adds a little noise. Needs the account's provider token (`pt=`) |
 | **Account link** | The visitor signs in on the website, then in the app with the same account | Visitors who sign in on the web | Yes |
-| **Paste to continue** | The tapped link copies a code; on first open the app offers a "Continue where you left off" button using Apple's paste control | Visitors who tap it | Yes, with the user's own tap |
+| **Paste to continue** | The tapped link copies a link to the page; on first open the app offers a "Continue where you left off" button using Apple's paste control | Visitors who tap it | Yes, with the user's own tap |
 | **Custom product page per version** | Each tested page version links to its own App Store custom product page | Up to 70 versions | Totals per page from Apple. Apple also allows a deep link per page on iOS 18; whether it reaches a fresh install is unconfirmed |
 | **Universal link for returning visitors** | If the app is already installed, the link opens it with the click ID | Re-engagement only | Yes |
 
@@ -187,11 +187,12 @@ await OpenMMP.start();
 OpenMMP.setUserId(uid);          // same ID RevenueCat uses
 OpenMMP.track('design_created', {'room': 'kitchen'});
 OpenMMP.setConsent(analytics: true);
+OpenMMP.updateAppleConversion(20, AppleCoarseValue.medium);
 final a = await OpenMMP.getAttribution();
 await OpenMMP.deleteMyData();
 ```
 
-Still to come, with the steps that need them: `updateAppleConversion` (5) and consent for sending data to ad platforms (18).
+Still to come: consent for sending data to ad platforms (18).
 
 Rules the SDK keeps:
 
@@ -277,7 +278,7 @@ site/  docs/
 | `GET /v1/installs/{id}/attribution` | SDK | SDK key and install ID |
 | `DELETE /v1/installs/{id}` | SDK | SDK key and install ID |
 | `POST /v1/webhooks/revenuecat/{app}` | RevenueCat | Its own key in the Authorization header |
-| `POST /v1/apple/skadnetwork`, `/v1/apple/adattributionkit` | Edge Worker | Apple's signature |
+| `POST /.well-known/skadnetwork/report-attribution/`, `/.well-known/appattribution/report-attribution/` | Apple, through the edge Worker | Apple's signature |
 | `POST /v1/web` | Web script | SDK key, in the body |
 | `GET /r/{app}` | Short links | None; leads only to the app's own store page |
 | `POST /mcp` | AI clients | One key per app in M1, OAuth in M3 |
@@ -374,12 +375,12 @@ Budget changes come later on purpose: an agent should earn that by having its pa
 
 To confirm while building:
 
-- Whether one conversion-value call covers both Apple frameworks. Apple says SKAdNetwork calls are mirrored, and also says to call both.
-- Whether Firebase Analytics registers with SKAdNetwork by itself, which would conflict. Its data-collection page doesn't say.
+- Whether one conversion-value call covers both Apple frameworks. Answered: Apple mirrors a SKAdNetwork call without its coarse value, so the SDK calls both.
+- Whether Firebase Analytics registers with SKAdNetwork by itself, which would conflict. Answered: [it does](https://support.google.com/analytics/answer/13167628). So openMMP registers only when the app asks for it.
 - The exact string format of Meta's referrer, which its docs leave undefined.
 - Whether Apple reports tokens that were never created in App Store Connect. Its help describes creating them there first. Answered from its documentation: the detailed Downloads, Purchases and Subscription reports carry the token, complete within two to three days.
 - Whether a custom product page's deep link reaches the app on a first install.
-- Whether checking the pasteboard for a code, before the user taps, triggers Apple's paste prompt.
+- Whether checking the pasteboard for a code, before the user taps, triggers Apple's paste prompt. Answered: [no](https://developer.apple.com/documentation/uikit/uipasteboard), as long as only the kind of content is asked for.
 
 ## Sources
 

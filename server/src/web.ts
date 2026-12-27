@@ -27,6 +27,7 @@ const clickSchema = z.object({
   store_id: text(200),
   cta: text(100).nullish(),
   campaign_token: text(100).nullish(),
+  user_id: text(256).nullish(),
 })
 /** One view, and the click made on it if there was one. Sending the view again is harmless. */
 export const webMessage = z.object({ key: z.string().max(100), view: viewSchema, click: clickSchema.optional() })
@@ -97,6 +98,7 @@ interface Click {
   cta: string | null
   store: 'app_store' | 'play_store'
   token: string | null
+  userId?: string | null | undefined
 }
 
 async function storeClick(db: Client, appId: string, click: Click) {
@@ -110,6 +112,11 @@ async function storeClick(db: Client, appId: string, click: Click) {
       'insert into mmp.web_campaigns (app_id, token, page, page_version) values ($1, $2, $3, $4) on conflict do nothing',
       [appId, click.token, click.page, click.version])
   }
+  if (rowCount && click.userId) {
+    await db.query('insert into mmp.web_click_users (app_id, click_id, user_id) values ($1, $2, $3)', [appId, click.id, click.userId])
+  }
+  // Far longer than from a click to the first sign-in in the app.
+  await db.query(`delete from mmp.web_click_users where stored_at < now() - interval '90 days'`)
 }
 
 /** Returns a reason when the click is for someone else's app. */
@@ -130,6 +137,8 @@ export function storeWeb(pool: pg.Pool, appId: string, { view, click }: z.infer<
       await storeClick(db, appId, {
         id: click.id, viewId: view.id, page: stored.page, version: stored.page_version, source: stored.source,
         cta: click.cta ?? null, store: click.store, token: click.campaign_token?.toLowerCase() ?? null,
+        // On Android the click travels through Google Play. An old one found by user ID would look like a no from the website there.
+        userId: app.platform === 'ios' ? click.user_id : null,
       })
     }
     return undefined

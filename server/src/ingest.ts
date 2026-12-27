@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { APPLE_ADS_ATTEMPTS } from './apple-ads.ts'
 import { withApp, type Client } from './db.ts'
 import { enqueue } from './jobs.ts'
-import { storeMetaReferrer, storePlayReferrer } from './referrers.ts'
+import { storeAccountClick, storeMetaReferrer, storePaste, storePlayReferrer } from './referrers.ts'
 
 // iOS writes UUIDs in capitals; keep one spelling so text comparisons work.
 export const uuid = z.uuid().transform((value) => value.toLowerCase())
@@ -58,7 +58,8 @@ const metaItem = z.object({
   is_click: z.boolean().nullish(),
   engaged_at: time.nullish(),
 })
-const item = z.discriminatedUnion('type', [installItem, eventItem, userItem, appleAdsItem, playItem, metaItem])
+const pasteItem = z.object({ type: z.literal('paste'), install_id: uuid, click_id: uuid })
+const item = z.discriminatedUnion('type', [installItem, eventItem, userItem, appleAdsItem, playItem, metaItem, pasteItem])
 type Item = z.infer<typeof item>
 
 /** Items are checked one by one later, so a bad one does not sink the batch. */
@@ -148,7 +149,7 @@ async function store(
   }
 
   if (data.type !== 'user') {
-    const platform = data.type === 'apple_ads' ? 'ios' : 'android'
+    const platform = data.type === 'apple_ads' || data.type === 'paste' ? 'ios' : 'android'
     const app = await db.query('select from mmp.apps where platform = $1', [platform])
     if (!app.rowCount) return { status: 'rejected', error: `type: ${data.type} is only for ${platform} apps` }
   }
@@ -160,6 +161,9 @@ async function store(
     const isNew = await storeMetaReferrer(db, appId, data.install_id,
       { referrer: data.referrer, isClick: data.is_click ?? null, at: data.engaged_at ?? null })
     return { status: isNew ? 'stored' : 'duplicate' }
+  }
+  if (data.type === 'paste') {
+    return { status: await storePaste(db, appId, data.install_id, data.click_id) ? 'stored' : 'duplicate' }
   }
   if (data.type === 'apple_ads') {
     const { rowCount } = await db.query(
@@ -175,5 +179,6 @@ async function store(
   const { rowCount } = await db.query(
     `insert into mmp.install_users (app_id, install_id, user_id, linked_at) values ($1, $2, $3, $4) on conflict do nothing`,
     [appId, data.install_id, data.user_id, correct(data.linked_at).at])
+  if (rowCount) await storeAccountClick(db, appId, data.install_id, data.user_id)
   return { status: rowCount ? 'stored' : 'duplicate' }
 }

@@ -8,6 +8,7 @@ Future<void> main() async {
     sdkKey: const String.fromEnvironment('SDK_KEY'),
     endpoint: Uri.parse(const String.fromEnvironment('ENDPOINT', defaultValue: 'http://localhost:8080')),
     metaAppId: const bool.hasEnvironment('META_APP_ID') ? const String.fromEnvironment('META_APP_ID') : null,
+    registerWithAppleAds: true,
   );
   await OpenMMP.start();
   runApp(const MaterialApp(home: Example()));
@@ -39,6 +40,10 @@ class _ExampleState extends State<Example> {
         await OpenMMP.setUserId('user_1');
         return 'User linked';
       },
+      'Set Apple conversion': () async {
+        await OpenMMP.updateAppleConversion(20, AppleCoarseValue.medium);
+        return 'iOS was told';
+      },
       'Show attribution': () async => '${await OpenMMP.getAttribution() ?? 'Not decided yet'}',
       'Allow analytics': () async {
         await OpenMMP.setConsent(analytics: true);
@@ -51,6 +56,14 @@ class _ExampleState extends State<Example> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          OpenMMP.pasteToContinue(
+            builder: (context, button) => Column(children: [
+              const Text('Continue where you left off on our website'),
+              const SizedBox(height: 8),
+              button,
+            ]),
+            onPage: (page) => setState(() => _message = 'Came from ${page.path}'),
+          ),
           Text(_message),
           for (final MapEntry(key: label, value: action) in actions.entries)
             Padding(

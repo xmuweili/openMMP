@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["server", "packages", "scripts"]
+  "include": ["server", "packages", "scripts", "edge"]
 }

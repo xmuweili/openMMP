@@ -56,14 +56,16 @@ An Android install can be followed by what the phone knows about its source:
 { "type": "meta_referrer", "install_id": "<uuid>", "referrer": "{...}", "is_click": true, "engaged_at": "2026-12-15T11:58:00Z" }
 ```
 
+An iOS install can be followed by the click in a link the visitor pasted: `{ "type": "paste", "install_id": "<uuid>", "click_id": "<uuid>" }`. On iOS a `user` item is matched by itself to that user's last tap on an App Store link of [your website](web.md#5-recognise-single-visitors-on-iphone).
+
 A `meta_referrer` with a null `referrer` means Meta's apps were asked and know of no ad.
 
 `sent_at` is the phone's clock at the moment of sending. If it differs from the server's by more than a minute, times are corrected and the correction is stored.
 
-`GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.
+`GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. It leaves out matches by user ID, because anyone with the public key can claim one; the [report](report.md) has them. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.
 
-Tracking a website is covered in [web.md](web.md), purchases in [revenue.md](revenue.md).
+Tracking a website is covered in [web.md](web.md), purchases in [revenue.md](revenue.md), Apple's anonymous ad reports in [postbacks.md](postbacks.md).
 
 ## Not there yet
 
-On iOS only Apple Ads can attribute an install so far. Website visitors who paste a code or sign in follow with step 15 of the [plan](v1-plan.md#8-build-order), Google Ads campaigns with step 18. Advertising identifiers are not accepted, and v1 won't collect them.
+On iOS, Apple Ads and website visitors who paste a link or sign in can be recognised so far. Google Ads campaigns follow with step 18 of the [plan](v1-plan.md#8-build-order). Advertising identifiers are not accepted, and v1 won't collect them.

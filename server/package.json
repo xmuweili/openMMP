@@ -19,6 +19,7 @@
     "set-secret": "node src/set-secret.ts",
     "apple-reports": "node src/apple-reports.ts",
     "report": "node src/report.ts",
+    "reconcile": "node src/reconcile.ts",
     "rules": "node src/rules.ts",
     "doctor": "node src/doctor.ts"
   }

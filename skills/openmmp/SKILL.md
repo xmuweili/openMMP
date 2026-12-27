@@ -13,7 +13,7 @@ Asked for a website only? Then you are done when `key`, `website`, `channels` an
 ## Rules
 
 1. **Keys stay out of sight.** Never print, log or commit anything that starts with `omk_`, `omr_` or `omw_`, and do not open files that hold one. Commands that make a key print it once: send their output to a file outside the project, or let the user run them.
-2. **Ask before anything about consent or privacy:** when collecting starts, `setConsent`, `data-consent`, tracking prompts, privacy manifests, store privacy answers, the privacy policy. Say what openMMP collects, offer the choices, and wait.
+2. **Ask before anything about consent or privacy:** when collecting starts, `setConsent`, `data-consent`, `data-paste`, `data-user`, `openmmp.user`, `pasteToContinue`, tracking prompts, privacy manifests, store privacy answers, the privacy policy. Say what openMMP collects, offer the choices, and wait.
 3. **Ask before changing the server.** Doctor's next steps can contain commands that write (`create-app`, `set-secret`, anything with `psql`). Show the command and wait. `set-secret` replaces the key in use, so whatever sends the old one stops working.
 4. **Report what doctor says.** Never call something working because the code looks right.
 
@@ -177,9 +177,27 @@ Add this to every page, with the address and keys from the site's own settings:
 - With a content security policy, allow the server in `script-src` and `connect-src`.
 - On a single-page site, call `openmmp.page()` on each route change after the first.
 
+**On iPhone** Apple gives only totals. If the user wants single visitors recognised, there are two ways, and both need consent on the page and their yes:
+
+- **A link to paste:** `data-paste` on the script. It overwrites what a visitor had copied when they tap the store link. In the app, `OpenMMP.pasteToContinue` on the first screen, with an `onPage` that opens the matching screen. iOS 16 or later.
+- **The same account:** `data-user` on the script, or `openmmp.user(id)` after it has loaded, on every page while someone is signed in, and `openmmp.user()` after they sign out. Exactly the ID the app gives to `setUserId`. Not an email address, and not one that can be guessed, such as 1, 2, 3.
+
+Details: [web.md](https://github.com/xmuweili/openMMP/blob/main/docs/web.md), part 5. To prove either, delete the app from an iPhone, tap the store link in Safari over https, then install a debug build and tap Paste or sign in with a user ID that never had the app: `website` says how many were recognised.
+
 Prove it: open a page in an **ordinary** browser and tap the store link. Headless browsers and curl count as bots and are not recorded. `website` should be `ok`.
 
-## 5. Tell the user
+## 5. Apple's anonymous ad reports
+
+Only when asked, for iOS ads in other apps or on the web (Meta, TikTok and others). Follow [postbacks.md](https://github.com/xmuweili/openMMP/blob/main/docs/postbacks.md). Two things are the user's to decide, so ask first:
+
+- **Which SDK sets Apple's conversion values.** Only one may. Look for AppsFlyer, Adjust, Singular, Branch, Firebase Analytics and ad networks' SDKs, name what you found, and pass `registerWithAppleAds: true` only if the user chooses openMMP.
+- **Which domain receives the reports.** An app can name one. If `Info.plist` already holds `NSAdvertisingAttributionReportEndpoint` or `AttributionCopyEndpoint`, changing it takes the reports away from another tool.
+
+Then add the ad network to `running_channels`, with the day the ads began. Otherwise its installs count as organic.
+
+`apple_postbacks` is `ok` after a test postback, which needs a real iPhone and the App Store version. A simulator cannot send one.
+
+## 6. Tell the user
 
 - What is `ok`, with doctor's numbers, and the last line of doctor as it stands.
 - What is `waiting` or a `problem`, and who has to do what.

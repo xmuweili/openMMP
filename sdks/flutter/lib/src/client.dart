@@ -14,7 +14,9 @@ import 'transport.dart';
 ///   install_id       set when the install is recorded
 ///   install          the install itself, until the server has it
 ///   look             true until the server has what the system knows about the install's source
+///   apple            waiting until iOS hears of the first launch, if the app wants that, then told
 ///   user_id          last one linked
+///   paste_until      how long to offer the paste button; gone once it was used
 ///   last_active      end of the last known activity, for sessions
 ///   analytics        consent, once someone has chosen
 ///   delete           install IDs the server still has to forget
@@ -25,6 +27,7 @@ class Client {
     required this.device,
     required this.transport,
     this.environment,
+    this.registerWithAppleAds = false,
     DateTime Function()? now,
     this.retryBase = const Duration(seconds: 5),
   })  : _base = endpoint.toString().replaceFirst(RegExp(r'/+$'), ''),
@@ -33,6 +36,10 @@ class Client {
   }
 
   static const sessionGap = Duration(minutes: 30);
+  static const pasteOffer = Duration(days: 1);
+
+  /// The link our web script copies: a page, and the click on it.
+  static final _copied = RegExp(r'^(https?://[^\s?#]+)\?openmmp_click=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$');
   static const _maxBatch = 100;
   static const _maxBatchBytes = 900000; // the server takes 1 MB
   static const _maxEarly = 100;
@@ -41,6 +48,7 @@ class Client {
   final Device device;
   final Transport transport;
   final String? environment;
+  final bool registerWithAppleAds;
   final Duration retryBase;
   final String _base;
   final DateTime Function() _now;
@@ -57,6 +65,11 @@ class Client {
   /// Calls made before the install was recorded. They wait in memory, because
   /// before [start] nothing may be kept.
   final _early = <Map<String, Object?>>[];
+  AppleConversion? _conversion;
+
+  /// What iOS is being told, one after another. Apart from [_locked], so that a
+  /// slow answer holds up neither the app's start nor the install.
+  Future<void> _telling = Future.value();
 
   Timer? _timer;
   Future<void>? _sending;
@@ -126,6 +139,9 @@ class Client {
       final id = _uuid();
       state['install_id'] = id;
       state['look'] = true;
+      // Not to people who had the app already: any link they copied would bring up the button.
+      if (_info.installedAt?.isAfter(now.subtract(const Duration(days: 7))) ?? false) state['paste_until'] = _stamp(now.add(pasteOffer));
+      if (registerWithAppleAds) state['apple'] ??= 'waiting';
       state['install'] = {
         'type': 'install',
         'install_id': id,
@@ -154,6 +170,7 @@ class Client {
     for (final item in early) {
       await _add(item);
     }
+    unawaited(_convert());
   }
 
   // Calls from the app --------------------------------------------------------
@@ -173,13 +190,64 @@ class Client {
     return _locked(() => _add(item));
   }
 
+  /// Whether a new install may hold a link from the website on its clipboard.
+  Future<bool> canPaste() async {
+    final isOpen = await _locked(() async {
+      final until = DateTime.tryParse(_store.state['paste_until'] as String? ?? '');
+      return _allowed && until != null && _now().isBefore(until);
+    });
+    // Outside the lock, so that a slow answer from iOS holds up nothing else.
+    return isOpen && await device.hasLink().timeout(const Duration(seconds: 3), onTimeout: () => false);
+  }
+
+  /// The page to continue on, or null when [text] is something else. Then
+  /// nothing about it is kept or sent.
+  Future<Uri?> pasted(String text) => _locked(() async {
+        if (!_allowed) return null;
+        _store.state.remove('paste_until');
+        await _store.saveState();
+        final link = _copied.firstMatch(text.trim());
+        if (link == null) return null;
+        await _add({'type': 'paste', 'click_id': link[2]});
+        return Uri.tryParse(link[1]!);
+      });
+
+  Future<void> updateAppleConversion(int fine, String coarse, {bool lock = false}) async {
+    if (fine < 0 || fine > 63) throw ArgumentError('a fine conversion value is 0 to 63');
+    await _locked(() async {
+      if (_store.state['analytics'] != false) _conversion = (fine: fine, coarse: coarse, lock: lock);
+    });
+    await _convert();
+  }
+
+  /// Any value registers the first launch, so 0 is only sent when the app has none yet.
+  Future<void> _convert() => _telling = _telling.then((_) => guard('Apple conversion', () async {
+        if (!_allowed || _installId == null) return;
+        final value = _conversion ?? (_store.state['apple'] == 'waiting' ? (fine: 0, coarse: 'low', lock: false) : null);
+        if (value == null) return;
+        _conversion = null;
+        try {
+          await device.updateAppleConversion(value).timeout(const Duration(seconds: 5));
+        } catch (_) {
+          if (_allowed) _conversion ??= value; // for the next time, or 0 would take its place
+          rethrow;
+        }
+        await _locked(() async {
+          if (_store.state['apple'] == 'told') return;
+          _store.state['apple'] = 'told';
+          await _store.saveState();
+        });
+      }));
+
   Future<void> setConsent({required bool analytics}) => _locked(() async {
         _store.state['analytics'] = analytics;
         if (!analytics) {
           _early.clear();
+          _conversion = null;
           // An install the server never saw is forgotten, not just held back.
           if (_store.state['install'] != null) _forgetInstall();
           await _store.clearItems();
+          _store.state.remove('user_id'); // it may have been among them
         }
         await _store.saveState();
         if (!analytics) return;
@@ -193,6 +261,7 @@ class Client {
       final waiting = [..._deletions, if (id != null) id];
       _forgetInstall();
       _early.clear();
+      _conversion = null;
       _store.state
         ..['analytics'] = false
         ..['delete'] = waiting;
@@ -217,7 +286,8 @@ class Client {
 
   List<String> get _deletions => [...?_store.state['delete'] as List?];
 
-  void _forgetInstall() => _store.state.removeWhere((key, _) => key != 'analytics' && key != 'delete');
+  // What iOS was told stays, because a second first launch would set the value back to 0.
+  void _forgetInstall() => _store.state.removeWhere((key, _) => !const {'analytics', 'delete', 'apple'}.contains(key));
 
   Map<String, Object?> _event(String name, Map<String, Object?> properties, DateTime at) =>
       {'type': 'event', 'event_id': _uuid(), 'name': name, 'occurred_at': _stamp(at), 'properties': properties};
@@ -248,6 +318,7 @@ class Client {
   @visibleForTesting
   Future<void> close() async {
     await _last;
+    await _telling;
     _timer?.cancel();
     await _sending;
     _timer?.cancel();

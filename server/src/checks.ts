@@ -1,5 +1,6 @@
 import { readRunning, RulesError, type Channel, type Rules } from '@openmmp/engine'
 import type pg from 'pg'
+import { NOT_KNOWN } from './apple-postbacks.ts'
 import { withApp, type Client } from './db.ts'
 import { RequestError } from './turns.ts'
 
@@ -72,6 +73,7 @@ async function read(db: Client, appId: string) {
   // An error that holds "attribution" is the made-up answer Apple gives phones in developer mode.
   const answers = await all<Environment & {
     apple_match: number; apple_none: number; apple_sample: number; apple_failed: number; apple_error: string | null; apple_latest: boolean[] | null; play: number; meta: number
+    pasted: number; pasted_unknown: number; account: number
   }>(
     `select i.environment,
        count(*) filter (where source = 'apple_adservices' and status = 'match')::int as apple_match,
@@ -81,11 +83,15 @@ async function read(db: Client, appId: string) {
        (array_agg(raw->>'error' order by signal_id desc) filter (where source = 'apple_adservices' and raw ? 'error'))[1] as apple_error,
        (array_agg(status = 'error' and not raw ? 'attribution' order by signal_id desc) filter (where source = 'apple_adservices'))[1:3] as apple_latest,
        count(*) filter (where source = 'play_referrer' or method in ('referrer', 'play_referrer'))::int as play,
-       count(*) filter (where source = 'meta_referrer' and method is null)::int as meta
+       count(*) filter (where source = 'meta_referrer' and method is null)::int as meta,
+       count(*) filter (where method = 'paste' and engaged_at is not null)::int as pasted,
+       count(*) filter (where method = 'paste' and engaged_at is null)::int as pasted_unknown,
+       count(distinct install_id) filter (where method = 'account')::int as account
      from mmp.signals s join mmp.installs i using (app_id, install_id) where install_id = any($1) group by 1`, newest)
 
-  const [web] = await all<{ views: number; clicks: number; latest_view: Date | null; latest_click: Date | null; has_token: boolean | null }>(
-    `select v.*, c.*, (select campaign_token is not null from mmp.web_clicks order by clicked_at desc limit 1) as has_token
+  const [web] = await all<{ views: number; clicks: number; latest_view: Date | null; latest_click: Date | null; has_token: boolean | null; signed_in: number }>(
+    `select v.*, c.*, (select campaign_token is not null from mmp.web_clicks order by clicked_at desc limit 1) as has_token,
+       (select count(*)::int from mmp.web_click_users where stored_at > now() - interval '7 days') as signed_in
      from (select count(*) filter (where viewed_at > now() - interval '7 days')::int as views, max(viewed_at) as latest_view from mmp.web_page_views) v,
           (select count(*) filter (where clicked_at > now() - interval '7 days')::int as clicks, max(clicked_at) as latest_click from mmp.web_clicks) c`)
   const networks = await all<{ network: string; installs: number; latest: Date }>(
@@ -99,6 +105,13 @@ async function read(db: Client, appId: string) {
     `select count(distinct (period, as_of))::int as count, max(as_of)::text as newest, max(fetched_at) as fetched_at,
        max(fetched_at) > now() - interval '3 days' as is_recent
      from mmp.reported_totals where reporter = 'app_store_campaign'`)
+  const [postbacks] = await all<{ real: number; networks: number; test: number; unsigned: number; not_known: number; latest: Date | null }>(
+    `select count(*) filter (where signature_valid and environment = 'production')::int as real,
+       count(distinct ad_network_id) filter (where signature_valid and environment = 'production')::int as networks,
+       count(*) filter (where signature_valid and environment = 'test')::int as test, max(received_at) filter (where signature_valid) as latest,
+       count(*) filter (where not signature_valid and received_at > now() - interval '30 days')::int as unsigned,
+       count(*) filter (where problem = $1 and received_at > now() - interval '30 days')::int as not_known
+     from mmp.apple_postbacks`, [NOT_KNOWN])
   // The queue serves every app, so row-level security does not narrow this one.
   const jobs = await all<{ kind: string; status: 'queued' | 'failed'; count: number; overdue: number; error: string | null }>(
     `select kind, status, count(*)::int as count,
@@ -113,7 +126,7 @@ async function read(db: Client, appId: string) {
      select r.environment, count(*)::int as events, count(r.install_id)::int as linked, max(r.occurred_at) as latest,
        count(*) filter (where r.kind in ('trial', 'purchase', 'one_time_purchase') and r.occurred_at > first.at)::int as since
      from mmp.revenue r left join first using (environment) group by 1 order by 1 desc`)
-  return { app, installs, events, users, answers, purchases, web: web!, networks, meta, reports: reports!, jobs }
+  return { app, installs, events, users, answers, purchases, web: web!, networks, meta, reports: reports!, postbacks: postbacks!, jobs }
 }
 
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
@@ -122,7 +135,7 @@ const short = (text: string | null) => (text ?? 'not known').replace(/\s+/g, ' '
 const kind = ({ environment }: Environment) => (environment === 'test' ? 'test' : 'real')
 
 function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleKey: boolean): Check[] {
-  const { app, installs, events, users, answers, purchases, web, meta, reports, jobs } = facts
+  const { app, installs, events, users, answers, purchases, web, meta, reports, postbacks, jobs } = facts
   const isIos = app.platform === 'ios'
   let entries: ReturnType<typeof readRunning>[] = []
   let unreadable: string | undefined
@@ -187,7 +200,7 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
   function user() {
     const evidence = installs.length ? newest(users, (one) => `${one.installs} with a user ID, latest ${at(one.latest)}`, 'none has a user ID') : 'No install has arrived.'
     if (users.length) return ok(evidence)
-    if (!app.has_revenuecat) return notUsed(evidence, 'Needed only to link purchases: await OpenMMP.setUserId(userId);')
+    if (!app.has_revenuecat) return notUsed(evidence, 'Needed only to link purchases, and website visitors who sign in: await OpenMMP.setUserId(userId);')
     return waiting(evidence, installs.length ? sameId : null)
   }
 
@@ -235,6 +248,21 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
       : waiting(evidence, 'Run the app once on a real iPhone.')
   }
 
+  /** Never a problem by itself: anyone can send a false one, and only ads outside Apple's own bring real ones. */
+  function applePostbacks() {
+    const { real: signed, networks, test, unsigned, not_known } = postbacks
+    const evidence = (signed || test ? `Signed by Apple: ${counted(signed, 'real postback')} from ${counted(networks, 'ad network')} and ${counted(test, 'test postback')}, latest ${at(postbacks.latest)}.`
+      : 'No postback signed by Apple has arrived.') + (unsigned ? ` Not counted: ${unsigned} without a valid signature in 30 days.` : '')
+    const update = not_known ? `${not_known} of them may be real, but this version cannot check them. Update openMMP.` : null
+    // Apple says that such ads ran. Without them in the list, installs they bring are taken for organic.
+    const isInRules = entries.some(({ channel }) => channel !== 'apple_ads' && channel !== 'website')
+    if (signed && !isInRules) {
+      return ok(evidence, `Ads outside Apple's own brought these, but running_channels has none, so installs from them may count as organic. If they are Google, Meta, TikTok or Snap ads, list them, such as "meta_ads from <the day they began>". ${editRules}`)
+    }
+    if (signed || test) return ok(evidence, update)
+    return notUsed(evidence, update ?? 'Only for ads in other apps or on the web, such as Meta or TikTok: docs/postbacks.md.')
+  }
+
   function googlePlay() {
     const one = speaking((row) => row.play)
     if (one) return ok(`Newest ${kind(one)} installs: Google Play answered ${counted(one.play, 'time')}.`)
@@ -261,8 +289,16 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
   }
 
   function website() {
+    const found = speaking((row) => row.pasted + row.pasted_unknown + row.account)
+    const evidence = `${counted(web.views, 'page view')} and ${counted(web.clicks, 'store click')}${web.signed_in ? ` (${web.signed_in} by signed-in visitors)` : ''} in 7 days. `
+      + `Latest view: ${at(web.latest_view)}. Latest click: ${at(web.latest_click)}.`
+      + (found ? ` Newest ${kind(found)} installs: ${found.pasted} recognised by a pasted link and ${found.account} by a user ID.` : '')
+    // One can be a blocked request. All of them is a fault.
+    if (found?.pasted_unknown && !found.pasted) {
+      return problem(`${evidence} The app got ${counted(found.pasted_unknown, 'pasted link')} whose click never arrived here.`,
+        "Use the SDK key of this same app in the page's script and in the app. In the browser, tapping the store link must send a POST to /v1/web that is not blocked.")
+    }
     if (!web.latest_view && !web.latest_click) return notUsed('No page view and no store click has arrived.', 'Only if you have a website: add the script from docs/web.md to every page.')
-    const evidence = `${counted(web.views, 'page view')} and ${counted(web.clicks, 'store click')} in 7 days. Latest view: ${at(web.latest_view)}. Latest click: ${at(web.latest_click)}.`
     if (!web.latest_click) return waiting(evidence, `Open the site in an ordinary browser, not a headless one, and tap a link to the store page of this app. The link must have its ${isIos ? 'Apple ID' : 'package name'}.`)
     if (isIos && !web.has_token) {
       return problem(`${evidence} The latest click carried no campaign, so Apple cannot count what it led to.`,
@@ -326,7 +362,7 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
 
   const results: Record<string, Result> = {
     server: ok('The database answers.'), key: key(), install: install(), events: sentEvents(), user: user(), revenuecat: revenuecat(),
-    ...(isIos ? { apple_ads: appleAds() } : { google_play: googlePlay(), meta_ads: metaAds() }),
+    ...(isIos ? { apple_ads: appleAds(), apple_postbacks: applePostbacks() } : { google_play: googlePlay(), meta_ads: metaAds() }),
     website: website(), ...(isIos && { apple_reports: appleReports() }), channels: channels(), jobs: background(),
   }
   return Object.entries(results).map(([check, result]) => ({ check, ...result }))

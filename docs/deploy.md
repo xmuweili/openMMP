@@ -52,6 +52,10 @@ Build the [Dockerfile](../Dockerfile) and set `DATABASE_URL`. The settings are i
 
   A few kinds of query ignore every time limit. The server lets at most two of them pile up and then refuses more SQL. If assistants keep hearing that earlier queries are still running, restart Postgres.
 
+## Apple's postbacks
+
+Only for ads in other apps or on the web on iOS. Apple posts to the bare domain, so whatever serves `example.com` has to pass two paths on to the server. See [postbacks.md](postbacks.md).
+
 ## Apple's numbers
 
 With `APPLE_KEY_ID`, `APPLE_ISSUER_ID` and `APPLE_KEY` in `.env`, the server imports new reports every six hours. They have to be started once, as described in [web.md](web.md#4-import-apples-numbers).

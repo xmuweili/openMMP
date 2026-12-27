@@ -1,13 +1,18 @@
+import AdAttributionKit
 import AdServices
 import AppTrackingTransparency
 import Flutter
 import Security
+import StoreKit
 import UIKit
 
 public class OpenmmpPlugin: NSObject, FlutterPlugin {
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "openmmp", binaryMessenger: registrar.messenger())
     registrar.addMethodCallDelegate(OpenmmpPlugin(), channel: channel)
+    if #available(iOS 16, *) {
+      registrar.register(PasteButtonFactory(messenger: registrar.messenger()), withId: "openmmp/paste")
+    }
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -20,6 +25,22 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
       }
     case "evidence":
       evidence(result)
+    case "hasLink":
+      guard #available(iOS 16, *) else { return result(false) }
+      // Says only that there is a link. Reading it would make iOS ask the user.
+      UIPasteboard.general.detectPatterns(for: [.probableWebURL]) { found in
+        let hasLink = (try? found.get())?.isEmpty == false
+        DispatchQueue.main.async { result(hasLink) }
+      }
+    case "updateAppleConversion":
+      guard let arguments = call.arguments as? [String: Any], let fine = arguments["fine"] as? Int,
+        let coarse = arguments["coarse"] as? String, let lock = arguments["lock"] as? Bool
+      else { return result(FlutterError(code: "updateAppleConversion", message: "bad arguments", details: nil)) }
+      Conversion(fine: fine, coarse: coarse, lock: lock).update { error in
+        DispatchQueue.main.async {
+          result(error.map { FlutterError(code: "updateAppleConversion", message: "\($0)", details: nil) })
+        }
+      }
     case "markInstalled":
       Mark.set()
       result(nil)
@@ -107,6 +128,56 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
       // TestFlight and App Review use Apple's sandbox.
       return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
     #endif
+  }
+}
+
+/// What Apple's anonymous ad reports say about this customer. Apple has two
+/// systems for them and says to tell both. iOS ignores this when no ad led here.
+/// It has failed only if neither took it: the first launch is then still unknown.
+private struct Conversion {
+  let fine: Int
+  let coarse: String
+  let lock: Bool
+
+  func update(_ done: @escaping (Error?) -> Void) {
+    guard #available(iOS 17.4, *) else { return updateSKAdNetwork(done) }
+    // SKAdNetwork hands its call on to AdAttributionKit without the coarse value.
+    // A lock makes iOS ignore what follows, so the complete call goes first then,
+    // and last otherwise.
+    if lock {
+      updateAdAttributionKit { first in self.updateSKAdNetwork { done($0 == nil ? nil : first) } }
+    } else {
+      updateSKAdNetwork { first in self.updateAdAttributionKit { done($0 == nil ? nil : first) } }
+    }
+  }
+
+  @available(iOS 17.4, *)
+  private func updateAdAttributionKit(_ done: @escaping (Error?) -> Void) {
+    let value: AdAttributionKit.CoarseConversionValue = coarse == "high" ? .high : coarse == "medium" ? .medium : .low
+    Task {
+      do {
+        try await Postback.updateConversionValue(fine, coarseConversionValue: value, lockPostback: lock)
+        done(nil)
+      } catch {
+        done(error)
+      }
+    }
+  }
+
+  private func updateSKAdNetwork(_ done: @escaping (Error?) -> Void) {
+    if #available(iOS 16.1, *) {
+      let value: SKAdNetwork.CoarseConversionValue = coarse == "high" ? .high : coarse == "medium" ? .medium : .low
+      SKAdNetwork.updatePostbackConversionValue(fine, coarseValue: value, lockWindow: lock, completionHandler: done)
+    } else if #available(iOS 15.4, *) {
+      SKAdNetwork.updatePostbackConversionValue(fine, completionHandler: done)
+    } else {
+      if #available(iOS 14, *) {
+        SKAdNetwork.updateConversionValue(fine)
+      } else {
+        SKAdNetwork.registerAppForAdNetworkAttribution() // iOS 13 has no values
+      }
+      done(nil)
+    }
   }
 }
 
