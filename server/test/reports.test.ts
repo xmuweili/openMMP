@@ -260,7 +260,9 @@ test("Apple's totals stay apart and always add up", async () => {
   await total('month', '2026-11-01', 'b-1', 'purchases', 9)
   await total('month', '2026-11-01', '', 'installs', 200)
   await total('month', '2026-12-01', 'a-1', 'installs', 999) // not over yet
-  for (let i = 0; i < 6; i++) await decide(await install('2026-11-10T00:00:00Z'), 'attributed', { page: '/a' })
+  for (let i = 0; i < 5; i++) await decide(await install('2026-11-10T00:00:00Z'), 'attributed', { page: '/a' })
+  // Downloaded at once, opened days later: Apple's limit is about the download.
+  await decide(await install('2026-11-13T00:00:00Z', { installed_at: '2026-11-10T02:00:00Z' }), 'attributed', { page: '/a' }, 'website', {}, undefined, '3 days')
   // Apple counts downloads within a day of the tap, so this one is not in its 40.
   await decide(await install('2026-11-10T00:00:00Z'), 'attributed', { page: '/a' }, 'website', {}, undefined, '2 days')
   const pick = async (input: Partial<ReportInput> = {}) => {

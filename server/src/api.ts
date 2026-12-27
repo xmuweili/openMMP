@@ -163,7 +163,9 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
     })
     if (!found) return c.json({ error: 'unknown install' }, 404)
     if (!found.receipt) return c.json({ status: 'pending' }, 202)
-    return c.json({ status: 'decided', ...found.receipt, rules_version: found.version })
+    // Signals are numbered across all installs, so a gap in the numbers would show that one was left out.
+    const considered = found.receipt.considered.map(({ signal_id: _, ...rest }) => rest)
+    return c.json({ status: 'decided', ...found.receipt, considered, rules_version: found.version })
   })
 
   // Answers the same whether or not the install existed, so a retry succeeds.

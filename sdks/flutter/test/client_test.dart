@@ -30,7 +30,12 @@ class FakeDevice implements Device {
   @override
   Future<List<Map<String, Object?>>> evidence() => found();
   @override
-  Future<bool> hasLink() async => link;
+  Future<bool> hasLink() async {
+    await holdsLink?.future;
+    return link;
+  }
+
+  Completer<void>? holdsLink;
 
   final conversions = <String>[];
   bool refusesConversions = false;
@@ -416,6 +421,40 @@ void main() {
     client.resumed();
     await settle();
     expect(server.names, isNot(contains('apple_ads')));
+  });
+
+  test('a user ID that consent took back is sent when the app gives it again', () async {
+    final client = await launch();
+    await until(() => server.names.length == 2);
+    server.intercept = offline;
+    await client.setUserId('u1');
+    await client.setConsent(analytics: false);
+    server.intercept = (_, __) => null;
+    await client.setConsent(analytics: true);
+    await client.setUserId('u1');
+    client.resumed();
+    await until(() => server.names.contains('user'));
+  });
+
+  test('a conversion value that iOS did not take is not replaced by 0', () async {
+    device.refusesConversions = true;
+    final client = await launch(start: false, register: true);
+    await client.updateAppleConversion(20, 'medium');
+    await client.start(visible: true);
+    await settle();
+    device.refusesConversions = false;
+    client.resumed();
+    await until(() => device.conversions.isNotEmpty);
+    expect(device.conversions, ['20 medium']);
+  });
+
+  test('a slow answer about the clipboard holds up nothing else', () async {
+    final client = await launch();
+    device.holdsLink = Completer();
+    final asked = client.canPaste();
+    await client.setConsent(analytics: false).timeout(const Duration(seconds: 1));
+    device.holdsLink!.complete();
+    await asked;
   });
 
   test('the same user is linked once', () async {

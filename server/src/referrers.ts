@@ -171,5 +171,10 @@ export async function storeAccountClick(db: Client, appId: string, installId: st
        select from mmp.install_users u join mmp.installs o using (app_id, install_id)
        where u.user_id = $2 and o.environment = i.environment and (o.first_open_at, o.install_id) < (i.first_open_at, i.install_id))
      order by c.clicked_at desc limit 1`, [installId, userId])).rows[0]
-  if (click) await store(db, appId, installId, fromClick(click, 'account'))
+  if (click) await store(db, appId, installId, fromClick(click, 'account', { user_id: userId }))
+  // An earlier phone that signs in later takes the credit from a later one; see decideInstalls.
+  const { rows } = await db.query<{ install_id: string }>(
+    `select distinct s.install_id from mmp.install_users u join mmp.signals s using (app_id, install_id)
+     where u.user_id = $2 and u.install_id <> $1 and s.method = 'account' and s.raw->>'user_id' = $2`, [installId, userId])
+  for (const other of rows) await enqueue(db, appId, 'decide', { install_id: other.install_id })
 }

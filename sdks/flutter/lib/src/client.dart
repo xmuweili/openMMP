@@ -191,10 +191,14 @@ class Client {
   }
 
   /// Whether a new install may hold a link from the website on its clipboard.
-  Future<bool> canPaste() => _locked(() async {
-        final until = DateTime.tryParse(_store.state['paste_until'] as String? ?? '');
-        return _allowed && until != null && _now().isBefore(until) && await device.hasLink();
-      });
+  Future<bool> canPaste() async {
+    final isOpen = await _locked(() async {
+      final until = DateTime.tryParse(_store.state['paste_until'] as String? ?? '');
+      return _allowed && until != null && _now().isBefore(until);
+    });
+    // Outside the lock, so that a slow answer from iOS holds up nothing else.
+    return isOpen && await device.hasLink().timeout(const Duration(seconds: 3), onTimeout: () => false);
+  }
 
   /// The page to continue on, or null when [text] is something else. Then
   /// nothing about it is kept or sent.
@@ -222,7 +226,12 @@ class Client {
         final value = _conversion ?? (_store.state['apple'] == 'waiting' ? (fine: 0, coarse: 'low', lock: false) : null);
         if (value == null) return;
         _conversion = null;
-        await device.updateAppleConversion(value).timeout(const Duration(seconds: 5));
+        try {
+          await device.updateAppleConversion(value).timeout(const Duration(seconds: 5));
+        } catch (_) {
+          if (_allowed) _conversion ??= value; // for the next time, or 0 would take its place
+          rethrow;
+        }
         await _locked(() async {
           if (_store.state['apple'] == 'told') return;
           _store.state['apple'] = 'told';
@@ -238,6 +247,7 @@ class Client {
           // An install the server never saw is forgotten, not just held back.
           if (_store.state['install'] != null) _forgetInstall();
           await _store.clearItems();
+          _store.state.remove('user_id'); // it may have been among them
         }
         await _store.saveState();
         if (!analytics) return;

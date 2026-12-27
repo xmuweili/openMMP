@@ -37,7 +37,7 @@ On iOS only visitors who [paste a link or sign in](web.md#5-recognise-single-vis
 
 `first_downloads = of_which_measured + only_in_total + without_campaign`
 
-`of_which_measured` holds recognised installs opened within a day of the tap, because Apple counts no later ones.
+`of_which_measured` holds recognised installs downloaded within a day of the tap, because Apple counts no later ones.
 
 ## Apple's postbacks
 

@@ -165,6 +165,16 @@ test('two phones after one click count once, and a test build does not take the 
   assert.deepEqual([await won(phone), await won(tablet)], ['account /pricing (b)', 'unknown'])
 })
 
+test('one tap counts once, also when the later phone signs in first', async () => {
+  const { click, open, login, won } = await world()
+  await click('/pricing', 3, 'u_1')
+  const [phone, tablet] = [await open(1), await open(0)]
+  await login(tablet, 'u_1')
+  assert.equal(await won(tablet), 'account /pricing (b)', 'as far as anyone knows by then')
+  await login(phone, 'u_1')
+  assert.deepEqual([await won(phone), await won(tablet)], ['account /pricing (b)', 'unknown'])
+})
+
 test('nobody learns what another user did by claiming their ID with the public key', async () => {
   const { click, open, login, paste, receipt, told } = await world()
   await click('/secret-page', 1, 'victim')
@@ -178,6 +188,15 @@ test('nobody learns what another user did by claiming their ID with the public k
   await paste(id, await click('/pasted', 2))
   await receipt(id)
   assert.equal((await told(id)).winner!.campaign, '/pasted (b)', 'other evidence is still told')
+
+  // Signals share one row of numbers, so those would show that something was left out.
+  const [one, other] = [await open(), await open()]
+  const unknownClick = randomUUID()
+  await paste(one, unknownClick)
+  await login(one, 'victim')
+  await paste(other, unknownClick)
+  assert.deepEqual(await told(one), await told(other))
+  assert.doesNotMatch(JSON.stringify(await told(one)), /signal_id/)
 })
 
 test('user IDs of visitors are out of reach for assistants, and go when asked or after 90 days', async () => {

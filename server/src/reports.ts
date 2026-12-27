@@ -177,10 +177,11 @@ async function appleTotals(db: Client, end: Date, prefer: 'week' | 'month') {
        coalesce(m.installs, 0)::int as measured, t.purchases::float8 as purchases, t.revenue_usd::float8 as sales_usd,
        t.proceeds_usd::float8 as proceeds_usd
      from mmp.web_page_totals t
-     left join (select page, page_version, count(*) as installs from mmp.install_sources i
-                where kind = 'new' and network = 'website' and date_trunc($1, first_open_at at time zone 'UTC') = $2::date
+     left join (select page, page_version, count(*) as installs
+                from mmp.install_sources i join mmp.installs d using (install_id), coalesce(d.installed_at, d.first_open_at) as downloaded
+                where kind = 'new' and network = 'website' and date_trunc($1, downloaded at time zone 'UTC') = $2::date
                   and exists (select from mmp.signals s where s.install_id = i.install_id and s.source = 'web_click'
-                              and s.engaged_at > i.first_open_at - interval '1 day') -- Apple counts no later ones
+                              and s.engaged_at > downloaded - interval '1 day') -- Apple counts no later downloads
                 group by 1, 2) m on m.page = t.page and m.page_version is not distinct from t.page_version
      where t.period = $1 and t.day = $2::date
      order by t.revenue_usd desc nulls last, t.installs desc nulls last, t.clicks desc, t.campaign_token`, [latest.period, latest.day])).rows
