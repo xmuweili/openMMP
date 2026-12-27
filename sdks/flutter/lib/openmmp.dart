@@ -17,6 +17,10 @@ export 'src/attribution.dart' show Attribution, AttributionOutcome;
 /// Where an install is counted. Test installs are kept out of reports.
 enum OpenMMPEnvironment { production, test }
 
+/// How much a customer is worth so far, in the three steps Apple reports when it
+/// holds back the exact value. What each step means is up to you.
+enum AppleCoarseValue { low, medium, high }
+
 /// Every method is safe to call at any time: errors are logged in debug builds
 /// and never reach the app. Use it from the main isolate only.
 abstract final class OpenMMP {
@@ -30,11 +34,16 @@ abstract final class OpenMMP {
   ///
   /// [metaAppId] is your Facebook app ID. With it, the SDK can read what Meta's
   /// apps know about an install on Android.
+  ///
+  /// [registerWithAppleAds] tells iOS about the first launch, which Apple's
+  /// anonymous ad reports need. Leave it off if another SDK in the app does
+  /// that: only one may set Apple's conversion values. See [updateAppleConversion].
   static Future<void> init({
     required String sdkKey,
     required Uri endpoint,
     OpenMMPEnvironment? environment,
     String? metaAppId,
+    bool registerWithAppleAds = false,
   }) =>
       guard('init', () async {
         if (_client != null) return log('init was already called');
@@ -45,6 +54,7 @@ abstract final class OpenMMP {
           environment: environment?.name,
           device: ChannelDevice(metaAppId: metaAppId),
           transport: HttpTransport().send,
+          registerWithAppleAds: registerWithAppleAds,
         );
         _client = client;
         AppLifecycleListener(
@@ -87,6 +97,17 @@ abstract final class OpenMMP {
     required void Function(Uri page) onPage,
   }) =>
       PasteToContinue(key: key, client: _client, builder: builder, onPage: onPage);
+
+  /// Tells iOS what this customer has done, for Apple's anonymous ad reports
+  /// (SKAdNetwork and AdAttributionKit). [fine] is 0 to 63. Reports hold either
+  /// [fine] or [coarse], whichever Apple's privacy rules allow. [lock] ends the
+  /// current one of Apple's three periods now, so that its report comes sooner.
+  /// Does nothing on Android.
+  ///
+  /// Only one SDK in an app may set these values, because the last one wins. If
+  /// AppsFlyer, Adjust, Firebase or an ad network's SDK sets them, do not call this.
+  static Future<void> updateAppleConversion(int fine, AppleCoarseValue coarse, {bool lock = false}) =>
+      _with('updateAppleConversion', (client) => client.updateAppleConversion(fine, coarse.name, lock: lock));
 
   /// Remembered across launches. `false` stops collecting and discards what was
   /// not sent yet. Without a call, [start] counts as agreement.

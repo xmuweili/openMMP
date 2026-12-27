@@ -39,6 +39,10 @@ On iOS only visitors who [paste a link or sign in](web.md#5-recognise-single-vis
 
 `of_which_measured` holds recognised installs opened within a day of the tap, because Apple counts no later ones.
 
+## Apple's postbacks
+
+If you run ads in other apps or on the web, `apple_postbacks` holds what Apple says about them on iOS: downloads by ad network and campaign number, by the day the postback arrived. They are anonymous too, and never added to the rows. See [postbacks.md](postbacks.md).
+
 ## What can mislead
 
 - **Google Play's test tracks** count as real installs unless the app passes `environment: OpenMMPEnvironment.test`. One would also make tracking appear to start too early, and turn existing users into new ones.

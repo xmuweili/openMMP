@@ -26,6 +26,7 @@ It checks every app, or one with `-- --app <app id>`. An [AI assistant](assistan
 | `user` | Installs with a user ID, which purchases need |
 | `revenuecat` | Purchases, and how many are linked to an install |
 | `apple_ads` | What Apple answered to the phones' tokens |
+| `apple_postbacks` | [Apple's anonymous ad reports](postbacks.md) that arrived with a valid signature, real and test |
 | `google_play`, `meta_ads` | What Google Play and Meta's apps said on Android |
 | `website` | Page views, store clicks, and visitors recognised by a pasted link or a user ID |
 | `apple_reports` | Imports of [Apple's numbers](web.md#4-import-apples-numbers) |

@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import { z } from 'zod'
+import { countPostbacks } from './apple-postbacks.ts'
 import { withApp, type Client } from './db.ts'
 import { RequestError } from './turns.ts'
 
@@ -267,6 +268,7 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
     }
     const apple = app.platform === 'ios' ? await appleTotals(db, end, end.getTime() - start.getTime() < 28 * DAY ? 'week' : 'month') : null
     const isMeasured = app.platform === 'ios' && counted.some((line) => line.network === 'website' && line.opened)
+    const postbacks = app.platform === 'ios' ? await countPostbacks(db, start, end) : null
     const mature = counted.filter(isNew).reduce((sum, line) => sum + line.mature, 0)
     const payers = counted.filter(isNew).reduce((sum, line) => sum + line.paid, 0)
 
@@ -292,6 +294,8 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
         : `Apple has reported no finished week or month up to ${last}, so ${isMeasured ? 'how many installs the website brought is' : 'installs from the website are'} not known.`),
       isMeasured && 'On iOS the website rows hold only visitors who pasted the link in the app or signed in on both sides. The rest could not be recognised.',
       apple && apple.sales_usd === null && "Apple's sales for that period have not arrived yet.",
+      postbacks && 'Apple\'s postbacks are under "apple_postbacks", by the day they arrived, which is days after the install. '
+        + 'They are anonymous, and the same installs can be in the rows, so the two are never added together.',
       by === 'version' && 'Versions may have run on different dates, so season or traffic can explain a difference.',
     ].filter((note) => typeof note === 'string')
 
@@ -300,6 +304,7 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
       rows: list.kept, rows_left_out: list.left,
       ...(by === 'version' && { version_tests: testVersions(all) }),
       apple,
+      apple_postbacks: postbacks && { ...postbacks, rows: cut(postbacks.rows).kept, rows_left_out: cut(postbacks.rows).left },
     }
   })
 }

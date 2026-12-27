@@ -39,7 +39,7 @@ Decisions needed along the way: privacy (#13) before step 6 ships, licence (#14)
 
 ## In the app release that carries the SDK
 
-- `NSAdvertisingAttributionReportEndpoint` and `AttributionCopyEndpoint` set to `https://openmmp.io`.
+- `NSAdvertisingAttributionReportEndpoint` and `AttributionCopyEndpoint` set to `https://openmmp.io`. See [postbacks.md](postbacks.md).
 - `setUserId` called with the same ID RevenueCat uses.
 - One SDK in charge of Apple conversion values.
 - A remote switch that turns openMMP off without a release.

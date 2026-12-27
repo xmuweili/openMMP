@@ -31,6 +31,16 @@ class FakeDevice implements Device {
   Future<List<Map<String, Object?>>> evidence() => found();
   @override
   Future<bool> hasLink() async => link;
+
+  final conversions = <String>[];
+  bool refusesConversions = false;
+  Completer<void>? holdsConversions;
+  @override
+  Future<void> updateAppleConversion(AppleConversion value) async {
+    if (refusesConversions) throw StateError('not now');
+    await holdsConversions?.future;
+    conversions.add('${value.fine} ${value.coarse}${value.lock ? ' locked' : ''}');
+  }
 }
 
 /// Behaves like the server: answers per item and remembers what it stored.
@@ -80,7 +90,7 @@ void main() {
   });
 
   /// A fresh process: nothing but the disk carries over.
-  Future<Client> launch({bool start = true, bool visible = true}) async {
+  Future<Client> launch({bool start = true, bool visible = true, bool register = false}) async {
     final client = Client(
       sdkKey: 'omk_test',
       endpoint: Uri.parse('https://in.example.com/'),
@@ -88,6 +98,7 @@ void main() {
       transport: server.send,
       now: () => now,
       retryBase: const Duration(milliseconds: 20),
+      registerWithAppleAds: register,
     );
     clients.add(client);
     await client.load();
@@ -123,6 +134,79 @@ void main() {
     await until(() => server.names.length == 3);
     expect(server.names.last, 'session_start');
     expect(server.items.last['install_id'], install['install_id']);
+  });
+
+  test('Apple hears about the first launch once, and only if the app wants that', () async {
+    await launch(register: true);
+    await settle();
+    expect(device.conversions, ['0 low']);
+    await clients.last.close();
+    await launch(register: true);
+    await settle();
+    expect(device.conversions, ['0 low']);
+  });
+
+  test('without being asked, Apple is told nothing, on a later version either', () async {
+    await launch();
+    await clients.last.close();
+    await launch(register: true);
+    await settle();
+    expect(device.conversions, isEmpty);
+  });
+
+  test('a value the app sets before the start waits for it, and stands in for the first 0', () async {
+    final client = await launch(start: false, register: true);
+    await client.updateAppleConversion(5, 'medium');
+    expect(device.conversions, isEmpty);
+    await client.start(visible: true);
+    await settle();
+    await client.updateAppleConversion(63, 'high', lock: true);
+    expect(device.conversions, ['5 medium', '63 high locked']);
+    expect(() => client.updateAppleConversion(64, 'high'), throwsArgumentError);
+  });
+
+  test('registering is tried again after a failure, and never holds up the install', () async {
+    device.refusesConversions = true;
+    await launch(register: true);
+    await until(() => server.names.length == 2);
+    device.refusesConversions = false;
+    clients.last.resumed();
+    await settle();
+    expect(device.conversions, ['0 low']);
+  });
+
+  test('iOS taking its time does not hold up the start or the install', () async {
+    device.holdsConversions = Completer();
+    final watch = Stopwatch()..start();
+    final client = await launch(register: true);
+    await until(() => server.names.length == 2);
+    expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+    // What follows waits its turn, or the 0 could come last.
+    unawaited(client.updateAppleConversion(20, 'medium'));
+    await settle();
+    expect(device.conversions, isEmpty);
+    device.holdsConversions!.complete();
+    await settle();
+    expect(device.conversions, ['0 low', '20 medium']);
+  });
+
+  test('forgetting the install does not set the value back to 0', () async {
+    final client = await launch(register: true);
+    await client.updateAppleConversion(20, 'medium');
+    await client.deleteMyData();
+    await client.setConsent(analytics: true);
+    await settle();
+    expect(device.conversions, ['0 low', '20 medium']);
+  });
+
+  test('without consent Apple is told nothing', () async {
+    final client = await launch(start: false, register: true);
+    await client.updateAppleConversion(5, 'low');
+    await client.setConsent(analytics: false);
+    await client.start(visible: true);
+    await client.updateAppleConversion(6, 'low');
+    await settle();
+    expect(device.conversions, isEmpty);
   });
 
   test('an install made offline arrives after the connection returns, in order', () async {

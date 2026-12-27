@@ -65,7 +65,7 @@ test('the first day: nothing is a problem, and the first step is the key', async
     assert.equal(green, false)
     assert.deepEqual(states, {
       server: 'ok', key: 'waiting', install: 'waiting', events: 'waiting', user: 'not used', revenuecat: 'not used',
-      ...(platform === 'ios' ? { apple_ads: 'not used' } : { google_play: 'not used', meta_ads: 'not used' }),
+      ...(platform === 'ios' ? { apple_ads: 'not used', apple_postbacks: 'not used' } : { google_play: 'not used', meta_ads: 'not used' }),
       website: 'not used', ...(platform === 'ios' && { apple_reports: 'not used' }), channels: 'ok', jobs: 'ok',
     })
     assert.match(checks.find((one) => one.state !== 'ok')!.next!, /curl/)

@@ -186,7 +186,18 @@ Details: [web.md](https://github.com/xmuweili/openMMP/blob/main/docs/web.md), pa
 
 Prove it: open a page in an **ordinary** browser and tap the store link. Headless browsers and curl count as bots and are not recorded. `website` should be `ok`.
 
-## 5. Tell the user
+## 5. Apple's anonymous ad reports
+
+Only when asked, for iOS ads in other apps or on the web (Meta, TikTok and others). Follow [postbacks.md](https://github.com/xmuweili/openMMP/blob/main/docs/postbacks.md). Two things are the user's to decide, so ask first:
+
+- **Which SDK sets Apple's conversion values.** Only one may. Look for AppsFlyer, Adjust, Singular, Branch, Firebase Analytics and ad networks' SDKs, name what you found, and pass `registerWithAppleAds: true` only if the user chooses openMMP.
+- **Which domain receives the reports.** An app can name one. If `Info.plist` already holds `NSAdvertisingAttributionReportEndpoint` or `AttributionCopyEndpoint`, changing it takes the reports away from another tool.
+
+Then add the ad network to `running_channels`, with the day the ads began. Otherwise its installs count as organic.
+
+`apple_postbacks` is `ok` after a test postback, which needs a real iPhone and the App Store version. A simulator cannot send one.
+
+## 6. Tell the user
 
 - What is `ok`, with doctor's numbers, and the last line of doctor as it stands.
 - What is `waiting` or a `problem`, and who has to do what.

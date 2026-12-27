@@ -187,11 +187,12 @@ await OpenMMP.start();
 OpenMMP.setUserId(uid);          // same ID RevenueCat uses
 OpenMMP.track('design_created', {'room': 'kitchen'});
 OpenMMP.setConsent(analytics: true);
+OpenMMP.updateAppleConversion(20, AppleCoarseValue.medium);
 final a = await OpenMMP.getAttribution();
 await OpenMMP.deleteMyData();
 ```
 
-Still to come, with the steps that need them: `updateAppleConversion` (5) and consent for sending data to ad platforms (18).
+Still to come: consent for sending data to ad platforms (18).
 
 Rules the SDK keeps:
 
@@ -277,7 +278,7 @@ site/  docs/
 | `GET /v1/installs/{id}/attribution` | SDK | SDK key and install ID |
 | `DELETE /v1/installs/{id}` | SDK | SDK key and install ID |
 | `POST /v1/webhooks/revenuecat/{app}` | RevenueCat | Its own key in the Authorization header |
-| `POST /v1/apple/skadnetwork`, `/v1/apple/adattributionkit` | Edge Worker | Apple's signature |
+| `POST /.well-known/skadnetwork/report-attribution/`, `/.well-known/appattribution/report-attribution/` | Apple, through the edge Worker | Apple's signature |
 | `POST /v1/web` | Web script | SDK key, in the body |
 | `GET /r/{app}` | Short links | None; leads only to the app's own store page |
 | `POST /mcp` | AI clients | One key per app in M1, OAuth in M3 |
@@ -374,8 +375,8 @@ Budget changes come later on purpose: an agent should earn that by having its pa
 
 To confirm while building:
 
-- Whether one conversion-value call covers both Apple frameworks. Apple says SKAdNetwork calls are mirrored, and also says to call both.
-- Whether Firebase Analytics registers with SKAdNetwork by itself, which would conflict. Its data-collection page doesn't say.
+- Whether one conversion-value call covers both Apple frameworks. Answered: Apple mirrors a SKAdNetwork call without its coarse value, so the SDK calls both.
+- Whether Firebase Analytics registers with SKAdNetwork by itself, which would conflict. Answered: [it does](https://support.google.com/analytics/answer/13167628). So openMMP registers only when the app asks for it.
 - The exact string format of Meta's referrer, which its docs leave undefined.
 - Whether Apple reports tokens that were never created in App Store Connect. Its help describes creating them there first. Answered from its documentation: the detailed Downloads, Purchases and Subscription reports carry the token, complete within two to three days.
 - Whether a custom product page's deep link reaches the app on a first install.

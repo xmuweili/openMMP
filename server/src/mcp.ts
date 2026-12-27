@@ -16,7 +16,7 @@ const INSTRUCTIONS = `openMMP shows where a mobile app's installs and revenue co
 - Pass on anything in notes that affects the answer.
 - null means not known. Never call it zero.
 - unknown is not organic: a running channel could not say yes or no.
-- Never add apple to rows. They are Apple's anonymous counts for their own dates.
+- Never add apple or apple_postbacks to rows. They are Apple's anonymous counts for their own dates.
 - If paid_percent_range values overlap, or fewer than 10 installs paid, say it is too early to pick a winner. For page versions use version_tests.
 - For a change of the attribution rules use replay_preview. Only the owner can put rules in force.
 - When numbers differ from Apple's or RevenueCat's use reconcile. Name its causes. What is unexplained stays unexplained: do not offer clues as the cause.
@@ -51,6 +51,13 @@ web_page_totals: Apple's own totals for website visitors on iOS. Never add them 
   period: day, week or month. Never add periods together; prefer month.
   day: first day of the period
   page, page_version, clicks, installs, purchases, revenue_usd, proceeds_usd. null is not zero.
+
+apple_postbacks: Apple's anonymous reports about ads in other apps and on the web, iOS only. Never add them to install_sources.
+  One row per conversion window. To count conversions: environment = 'production' and sequence_index = 0 and did_win is not false
+  ad_network_id, source_id: 2 to 4 digits that the ad network gives a meaning. Apple shortens it when few people are involved.
+  conversion_type: download, redownload, re-engagement
+  fine_value (0 to 63) or coarse_value (low, medium, high): their meaning is up to the app. Both null when Apple held it back or the app set none.
+  received_at: days after the install. Apple gives no other date.
 
 Raw records: installs (includes test), signals, install_users, rule_sets,
 attributions (one row per install AND rule set, so joining it can count twice).
@@ -140,7 +147,7 @@ function build(pool: pg.Pool, appId: string): McpServer {
 
   server.registerTool('report', {
     title: 'Installs and revenue by source',
-    description: `Which campaign, web page, page version, traffic source or ad network brings installs and revenue. Start here for "which page or ad makes money", "what changed" and "how sure are we". by=campaign lists ads and web pages together; page, version and source add website views and clicks. Judge a source by first_14_days, which gives every install the same time to pay. revenue_received_usd is all money in the period, older customers included. from and to are UTC days, both included; the default is the last 30 days. To compare periods, call it twice. On iOS, rows hold only the few website visitors who could be recognised; apple has the totals by page.`,
+    description: `Which campaign, web page, page version, traffic source or ad network brings installs and revenue. Start here for "which page or ad makes money", "what changed" and "how sure are we". by=campaign lists ads and web pages together; page, version and source add website views and clicks. Judge a source by first_14_days, which gives every install the same time to pay. revenue_received_usd is all money in the period, older customers included. from and to are UTC days, both included; the default is the last 30 days. To compare periods, call it twice. On iOS, rows hold only the few website visitors who could be recognised; apple has the totals by page, and apple_postbacks Apple's reports by ad network.`,
     inputSchema: reportInput,
     annotations: READ_ONLY,
   }, (input) => guarded(async () => JSON.stringify(await turns.run(appId, () => report(pool, appId, input)))))
@@ -161,7 +168,7 @@ function build(pool: pg.Pool, appId: string): McpServer {
 
   server.registerTool('run_doctor', {
     title: 'Check the setup',
-    description: 'Whether each part of the setup works: SDK key, installs (test and real), events, users, RevenueCat, ad networks, website, Apple reports, rules and background jobs. Each check has a state, evidence with numbers and times, and the next step. ok: seen working. waiting: not seen yet. problem: a fault. not used: nobody has begun with it, which is fine. Use it when data is missing or while adding openMMP to an app. Next steps are for the user or a coding agent: this server cannot do them.',
+    description: 'Whether each part of the setup works: SDK key, installs (test and real), events, users, RevenueCat, ad networks, website, Apple reports and postbacks, rules and background jobs. Each check has a state, evidence with numbers and times, and the next step. ok: seen working. waiting: not seen yet. problem: a fault. not used: nobody has begun with it, which is fine. Use it when data is missing or while adding openMMP to an app. Next steps are for the user or a coding agent: this server cannot do them.',
     inputSchema: z.strictObject({}),
     annotations: READ_ONLY,
   }, () => guarded(async () => JSON.stringify(await turns.run(appId, () => runChecks(pool, appId)))))

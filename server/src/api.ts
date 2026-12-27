@@ -6,6 +6,7 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type pg from 'pg'
 import type { ZodError } from 'zod'
+import { POSTBACK_PATHS, storePostback } from './apple-postbacks.ts'
 import { hashKey } from './apps.ts'
 import { withApp, withoutApp } from './db.ts'
 import { decideInstalls } from './decide-install.ts'
@@ -96,6 +97,21 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
     }
     return mcp.fetch(c.req.raw, { authInfo: { token: '', clientId: appId, scopes: [] } })
   })
+
+  // iPhones send these, through the domain named in the app (edge/). There is no key: Apple's signature
+  // says what is real. Apple tries again only without a 200, so that comes after storing.
+  const unsigned = new RateLimit(100, 3_600_000)
+  for (const [path, schema] of Object.entries(POSTBACK_PATHS)) {
+    api.post(path, bodyLimit({ maxSize: 4096, onError: (c) => c.json({ error: 'body is larger than 4 KB' }, 413) }), async (c) => {
+      const body: unknown = await c.req.json().catch(() => undefined)
+      const postback = schema.safeParse(body)
+      if (!postback.success) return c.json({ error: describe(postback.error) }, 400)
+      // Anyone can send these, so they may not fill the disk. 500, because it is the one answer after
+      // which Apple promises to send both kinds again, should they be real after all.
+      if (postback.data.problem && !unsigned.allow('all')) return c.json({ error: 'too many without a valid signature' }, 500)
+      return c.json({ status: await storePostback(pool, postback.data, body), signature_valid: !postback.data.problem })
+    })
+  }
 
   // Not limited once the key is right: every customer's event comes from the same few addresses.
   // RevenueCat takes any answer but exactly 200 for a failure and sends the event again.

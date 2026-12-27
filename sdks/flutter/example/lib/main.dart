@@ -8,6 +8,7 @@ Future<void> main() async {
     sdkKey: const String.fromEnvironment('SDK_KEY'),
     endpoint: Uri.parse(const String.fromEnvironment('ENDPOINT', defaultValue: 'http://localhost:8080')),
     metaAppId: const bool.hasEnvironment('META_APP_ID') ? const String.fromEnvironment('META_APP_ID') : null,
+    registerWithAppleAds: true,
   );
   await OpenMMP.start();
   runApp(const MaterialApp(home: Example()));
@@ -38,6 +39,10 @@ class _ExampleState extends State<Example> {
       'Set user': () async {
         await OpenMMP.setUserId('user_1');
         return 'User linked';
+      },
+      'Set Apple conversion': () async {
+        await OpenMMP.updateAppleConversion(20, AppleCoarseValue.medium);
+        return 'iOS was told';
       },
       'Show attribution': () async => '${await OpenMMP.getAttribution() ?? 'Not decided yet'}',
       'Allow analytics': () async {

@@ -1,0 +1,17 @@
+{
+  // Passes Apple's postbacks from the domain to the openMMP server. See README.md.
+  "name": "openmmp-postbacks",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-08",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "openmmp.io/.well-known/skadnetwork/report-attribution/*", "zone_name": "openmmp.io" },
+    { "pattern": "openmmp.io/.well-known/appattribution/report-attribution/*", "zone_name": "openmmp.io" }
+  ],
+  "vars": {
+    // Where the server answers. Change this before you deploy.
+    "SERVER": "https://in.example.com"
+  },
+  // Errors only. A log of every request would keep the addresses of the phones.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } }
+}

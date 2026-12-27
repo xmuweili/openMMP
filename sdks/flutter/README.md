@@ -36,6 +36,7 @@ Call both on every launch. Nothing is collected, stored or sent before `start`.
 | `track(name, {...})` | Records an event |
 | `pasteToContinue(...)` | A widget that takes a [website visitor](#website-visitors-on-ios) back to their page, on iOS |
 | `getAttribution()` | Where the install came from, with the reasons. Null while undecided or offline |
+| `updateAppleConversion(20, AppleCoarseValue.medium)` | Says how far a customer got, for [Apple's anonymous ad reports](#other-ads-on-ios). Only if no other SDK does |
 | `setConsent(analytics: false)` | Stops, and discards what was not sent. Remembered |
 | `deleteMyData()` | Deletes the install from the server and the phone, and stops |
 
@@ -80,6 +81,12 @@ OpenMMP.pasteToContinue(
 
 **The same user ID** on the website and in `setUserId`. Nothing else to do. `getAttribution()` does not include these matches, because anyone could ask it about someone else's ID. The [report](../../docs/report.md) does.
 
+## Other ads on iOS
+
+For ads in other apps or on the web, such as Meta's, Apple gives only anonymous reports, called postbacks. To receive copies the app needs two keys in `Info.plist`, `NSAdvertisingAttributionReportEndpoint` and `AttributionCopyEndpoint`, and the server's domain has to pass them on. [postbacks.md](../../docs/postbacks.md) has the steps.
+
+**Only one SDK in an app may set Apple's conversion values.** If openMMP should be the one, pass `registerWithAppleAds: true` to `init`, and call `updateAppleConversion` when a customer does something that matters. It is off by default, and openMMP then tells Apple nothing.
+
 ## Links, Google Ads and Meta ads on Android
 
 On first launch the SDK asks Google Play which link the app was installed from. No permission is needed.
@@ -97,7 +104,7 @@ Set the key before the first install arrives. Earlier installs count as Meta wit
 
 ## What it collects
 
-A random install ID, app version, system version, device model, when the app was installed and first opened, the tracking permission status on iOS, your user ID, the events you send, and on iOS a token that tells the server which Apple Ads campaign led to the install, and the random ID in a link from your website if the person pastes it. On Android it sends the link the app was installed from and, with `metaAppId`, what Meta's apps say about it. It never asks for tracking permission and reads no advertising identifier. The server sees the caller's IP address but doesn't store it.
+A random install ID, app version, system version, device model, when the app was installed and first opened, the tracking permission status on iOS, your user ID, the events you send, and on iOS a token that tells the server which Apple Ads campaign led to the install, and the random ID in a link from your website if the person pastes it. On Android it sends the link the app was installed from and, with `metaAppId`, what Meta's apps say about it. Conversion values go to iOS, not to the server; Apple passes them on without saying whose they are. It never asks for tracking permission and reads no advertising identifier. The server sees the caller's IP address but doesn't store it.
 
 On iOS a Keychain entry notes that the app was installed before, so that a reinstall is recognised. It holds no identifier and `deleteMyData` removes it. Files are left out of backups, so two phones never share an install ID.
 
