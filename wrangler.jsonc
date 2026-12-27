@@ -2,6 +2,10 @@
   // Static landing page for openmmp.io, served by Cloudflare Workers static assets.
   "name": "openmmp-site",
   "compatibility_date": "2026-12-08",
+  "routes": [
+    { "pattern": "openmmp.io", "custom_domain": true },
+    { "pattern": "www.openmmp.io", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./site",
     "not_found_handling": "404-page"

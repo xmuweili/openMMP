@@ -9,8 +9,8 @@
     { "pattern": "openmmp.io/.well-known/appattribution/report-attribution/*", "zone_name": "openmmp.io" }
   ],
   "vars": {
-    // Where the server answers. Change this before you deploy.
-    "SERVER": "https://in.example.com"
+    // Where the server answers. For a server of your own, change this and the routes.
+    "SERVER": "https://in.openmmp.io"
   },
   // Errors only. A log of every request would keep the addresses of the phones.
   "observability": { "logs": { "enabled": true, "invocation_logs": false } }
