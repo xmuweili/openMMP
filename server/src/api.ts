@@ -8,6 +8,7 @@ import { hashKey } from './apps.ts'
 import { withApp, withoutApp } from './db.ts'
 import { envelope, ingest, uuid } from './ingest.ts'
 import { RateLimit } from './rate-limit.ts'
+import { isRevenueCat, storeRevenue, webhook } from './revenuecat.ts'
 import { followLink, isBot, storeWeb, webMessage } from './web.ts'
 
 const webScript = readFileSync(fileURLToPath(import.meta.resolve('@openmmp/web/openmmp.js')), 'utf8')
@@ -73,6 +74,18 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
     if (!appId) return c.json({ error: 'unknown SDK key' }, 401)
     const refused = await storeWeb(pool, appId, message.data)
     return refused ? c.json({ error: refused }, 400) : c.body(null, 204)
+  })
+
+  // Not limited once the key is right: every customer's event comes from the same few addresses.
+  // RevenueCat takes any answer but exactly 200 for a failure and sends the event again.
+  api.post('/v1/webhooks/revenuecat/:app', bodyLimit({ maxSize: 1_000_000, onError: tooLarge }), async (c) => {
+    const appId = uuid.safeParse(c.req.param('app')).data
+    if (!appId || !await isRevenueCat(pool, appId, c.req.header('authorization'))) {
+      return limit.allow(clientIp(c)) ? c.json({ error: 'unknown app or wrong Authorization header' }, 401) : tooMany(c)
+    }
+    const body = webhook.safeParse(await c.req.json().catch(() => undefined))
+    if (!body.success) return c.json({ error: describe(body.error) }, 400)
+    return c.json({ status: await storeRevenue(pool, appId, body.data.event) })
   })
 
   // Per address rather than per key: the key is public, so a limit on it would
