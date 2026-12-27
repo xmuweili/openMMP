@@ -18,8 +18,8 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
       } catch {
         result(FlutterError(code: "describe", message: error.localizedDescription, details: nil))
       }
-    case "appleAdsToken":
-      appleAdsToken(result)
+    case "evidence":
+      evidence(result)
     case "markInstalled":
       Mark.set()
       result(nil)
@@ -54,19 +54,20 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
     ]
   }
 
-  /// Only Apple can read the token. Needs no tracking permission. Answers nil
-  /// where there will never be one, and an error where asking again may help.
-  private func appleAdsToken(_ result: @escaping FlutterResult) {
-    guard #available(iOS 14.3, *) else { return result(nil) }
+  /// A token that tells Apple, and only Apple, which ad led here. Needs no
+  /// tracking permission. Empty where there will never be one, and an error
+  /// where asking again may help.
+  private func evidence(_ result: @escaping FlutterResult) {
+    guard #available(iOS 14.3, *) else { return result([]) }
     // The system may need a moment, so not on the main thread.
     DispatchQueue.global(qos: .utility).async {
       let answer: Any?
       do {
-        answer = try AAAttribution.attributionToken()
+        answer = [["type": "apple_ads", "token": try AAAttribution.attributionToken()]]
       } catch let error as AAAttributionError where error.code == .platformNotSupported {
-        answer = nil
+        answer = []
       } catch {
-        answer = FlutterError(code: "appleAdsToken", message: error.localizedDescription, details: nil)
+        answer = FlutterError(code: "evidence", message: error.localizedDescription, details: nil)
       }
       DispatchQueue.main.async { result(answer) }
     }

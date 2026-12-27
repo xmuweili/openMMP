@@ -2,7 +2,7 @@
 
 Reports installs, sessions and events to your own openMMP server, and tells the app where an install came from. iOS 13 and Android 7 or later.
 
-**Early version.** Apple Ads is connected. The Play referrer and website clicks are not yet, so on Android every install is "unknown" or "organic" for now.
+**Early version.** It recognises Apple Ads on iOS, and links, Google Ads and Meta ads on Android.
 
 ## Set up
 
@@ -20,6 +20,7 @@ dependencies:
 await OpenMMP.init(
   sdkKey: 'omk_...', // the key of this platform's app
   endpoint: Uri.parse('https://in.example.com'),
+  metaAppId: '1234567890', // only if you run Meta ads on Android
 );
 // Ask for consent here if you need it.
 await OpenMMP.start();
@@ -53,9 +54,24 @@ Nothing to set up in the app, and no tracking prompt. On first launch the SDK ge
 - **Don't target ad groups by age or gender** if you want to measure them. Apple reports none of their installs.
 - Names of campaigns and keywords are not fetched yet, only their IDs.
 
+## Links, Google Ads and Meta ads on Android
+
+On first launch the SDK asks Google Play which link the app was installed from. No permission is needed.
+
+- **Your website and [short links](../../docs/web.md):** the exact page, version and button.
+- **Google Ads:** that it was Google Ads, not yet which campaign.
+- **Any other tagged link:** its `utm_source` and `utm_campaign`.
+- **Meta ads:** pass `metaAppId`, your Facebook app ID, and the SDK also asks the Facebook, Instagram and Facebook Lite apps on the phone. They know about views and later installs, which Google Play does not. For campaign names the server needs your key: Meta's app dashboard, Settings, Basic, Android, "Install Referrer Decryption Key".
+
+```bash
+echo "$META_KEY" | docker compose exec -T server npm run set-secret -w @openmmp/server -- --app <app id> --name meta-key
+```
+
+Set the key before the first install arrives. Earlier installs count as Meta without a campaign.
+
 ## What it collects
 
-A random install ID, app version, system version, device model, when the app was installed and first opened, the tracking permission status on iOS, your user ID, the events you send, and on iOS a token that tells the server which Apple Ads campaign led to the install. It never asks for tracking permission and reads no advertising identifier. The server sees the caller's IP address but doesn't store it.
+A random install ID, app version, system version, device model, when the app was installed and first opened, the tracking permission status on iOS, your user ID, the events you send, and on iOS a token that tells the server which Apple Ads campaign led to the install. On Android it sends the link the app was installed from and, with `metaAppId`, what Meta's apps say about it. It never asks for tracking permission and reads no advertising identifier. The server sees the caller's IP address but doesn't store it.
 
 On iOS a Keychain entry notes that the app was installed before, so that a reinstall is recognised. It holds no identifier and `deleteMyData` removes it. Files are left out of backups, so two phones never share an install ID.
 

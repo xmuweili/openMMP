@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { APPLE_ADS_ATTEMPTS } from './apple-ads.ts'
 import { withApp, type Client } from './db.ts'
 import { enqueue } from './jobs.ts'
+import { storeMetaReferrer, storePlayReferrer } from './referrers.ts'
 
 // iOS writes UUIDs in capitals; keep one spelling so text comparisons work.
 export const uuid = z.uuid().transform((value) => value.toLowerCase())
@@ -43,7 +44,21 @@ const appleAdsItem = z.object({
   install_id: uuid,
   token: z.string().max(4096).regex(/^[A-Za-z0-9+/=]+$/, 'not an AdServices token'),
 })
-const item = z.discriminatedUnion('type', [installItem, eventItem, userItem, appleAdsItem])
+// Times here come from Google and Meta, not from the phone's clock, so they are not corrected.
+const playItem = z.object({
+  type: z.literal('play_referrer'),
+  install_id: uuid,
+  referrer: z.string().max(8192).refine((value) => !value.includes('\0'), 'contains a NUL character'),
+  clicked_at: time.nullish(),
+})
+const metaItem = z.object({
+  type: z.literal('meta_referrer'),
+  install_id: uuid,
+  referrer: text(8192).nullable(),
+  is_click: z.boolean().nullish(),
+  engaged_at: time.nullish(),
+})
+const item = z.discriminatedUnion('type', [installItem, eventItem, userItem, appleAdsItem, playItem, metaItem])
 type Item = z.infer<typeof item>
 
 /** Items are checked one by one later, so a bad one does not sink the batch. */
@@ -132,9 +147,21 @@ async function store(
     return { status: rowCount ? 'stored' : 'duplicate' }
   }
 
+  if (data.type !== 'user') {
+    const platform = data.type === 'apple_ads' ? 'ios' : 'android'
+    const app = await db.query('select from mmp.apps where platform = $1', [platform])
+    if (!app.rowCount) return { status: 'rejected', error: `type: ${data.type} is only for ${platform} apps` }
+  }
+  if (data.type === 'play_referrer') {
+    const isNew = await storePlayReferrer(db, appId, data.install_id, data.referrer, data.clicked_at ?? null)
+    return { status: isNew ? 'stored' : 'duplicate' }
+  }
+  if (data.type === 'meta_referrer') {
+    const isNew = await storeMetaReferrer(db, appId, data.install_id,
+      { referrer: data.referrer, isClick: data.is_click ?? null, at: data.engaged_at ?? null })
+    return { status: isNew ? 'stored' : 'duplicate' }
+  }
   if (data.type === 'apple_ads') {
-    const ios = await db.query(`select from mmp.apps where platform = 'ios'`)
-    if (!ios.rowCount) return { status: 'rejected', error: 'type: apple_ads is for iOS apps' }
     const { rowCount } = await db.query(
       `select from mmp.signals where install_id = $1 and source = 'apple_adservices' and status <> 'error'
        union all select from mmp.jobs where app_id = $2 and kind = 'apple_ads' and status = 'queued' and payload->>'install_id' = $1::text`,

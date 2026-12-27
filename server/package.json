@@ -14,6 +14,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "create-app": "node src/create-app.ts",
+    "set-secret": "node src/set-secret.ts",
     "apple-reports": "node src/apple-reports.ts"
   }
 }

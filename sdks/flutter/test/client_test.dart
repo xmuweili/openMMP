@@ -13,7 +13,7 @@ class FakeDevice implements Device {
   final String directory;
   bool? mark = false;
   bool broken = false;
-  Future<String?> Function() token = () async => null;
+  Future<List<Map<String, Object?>>> Function() found = () async => [];
 
   @override
   Future<DeviceInfo> describe() async {
@@ -26,7 +26,7 @@ class FakeDevice implements Device {
   @override
   Future<void> clearMark() async => mark = false;
   @override
-  Future<String?> appleAdsToken() => token();
+  Future<List<Map<String, Object?>>> evidence() => found();
 }
 
 /// Behaves like the server: answers per item and remembers what it stored.
@@ -99,6 +99,7 @@ void main() {
   }
 
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 150));
+  Map<String, Object?> token(String value) => {'type': 'apple_ads', 'token': value};
   Reply offline(String _, String? __) => throw const SocketException('offline');
 
   test('the first launch sends one install, later launches none', () async {
@@ -282,7 +283,7 @@ void main() {
 
   test('the Apple Ads token follows the install, once, and is fetched when it can be sent', () async {
     var asked = 0;
-    device.token = () async => 'token${++asked}';
+    device.found = () async => [token('token${++asked}')];
     server.intercept = offline;
     await launch();
     await settle();
@@ -299,20 +300,28 @@ void main() {
   });
 
   test('a phone that cannot give an Apple Ads token still sends the install, and is asked again', () async {
-    device.token = () async => throw StateError('network');
+    device.found = () async => throw StateError('network');
     final client = await launch();
     await until(() => server.names.length == 2);
     expect(server.names, ['install', 'session_start']);
-    device.token = () async => 'later';
+    device.found = () async => [token('later')];
     client.resumed();
     await until(() => server.names.contains('apple_ads'));
   });
 
+  test('evidence the server refuses as a whole does not block the rest', () async {
+    device.found = () async => [{'type': 'play_referrer', 'referrer': 'bad'}, {'type': 'meta_referrer', 'referrer': null}];
+    server.intercept = (_, body) => body?.contains('bad') ?? false ? (status: 400, body: '') : null;
+    await launch();
+    await until(() => server.names.length == 3);
+    expect(server.names, ['install', 'meta_referrer', 'session_start']);
+  });
+
   test('no Apple Ads token leaves the phone after consent is refused', () async {
-    device.token = () async => throw StateError('network');
+    device.found = () async => throw StateError('network');
     final client = await launch();
     await until(() => server.names.length == 2);
-    device.token = () async => 'token';
+    device.found = () async => [token('token')];
     await client.setConsent(analytics: false);
     client.resumed();
     await settle();

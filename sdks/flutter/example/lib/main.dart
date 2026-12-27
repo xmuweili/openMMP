@@ -7,6 +7,7 @@ Future<void> main() async {
   await OpenMMP.init(
     sdkKey: const String.fromEnvironment('SDK_KEY'),
     endpoint: Uri.parse(const String.fromEnvironment('ENDPOINT', defaultValue: 'http://localhost:8080')),
+    metaAppId: const bool.hasEnvironment('META_APP_ID') ? const String.fromEnvironment('META_APP_ID') : null,
   );
   await OpenMMP.start();
   runApp(const MaterialApp(home: Example()));
