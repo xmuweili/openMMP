@@ -117,11 +117,11 @@ export function shareRange(hits: number, of: number): [low: number, high: number
   return [Math.max(0, (middle - spread) / scale), Math.min(1, (middle + spread) / scale)]
 }
 
-/** The smallest number of installs of each version at which these shares would no longer look like luck. */
-function installsToSettle(better: number, worse: number): number {
+/** The smallest number of installs of each version at which these shares would no longer look like luck. Null when no app will get there. */
+function installsToSettle(better: number, worse: number): number | null {
   const isEnough = (of: number) => shareRange(better * of, of)[0] > shareRange(worse * of, of)[1]
   let high = 1
-  while (!isEnough(high)) high *= 2
+  while (!isEnough(high)) if ((high *= 2) > 1e9) return null
   for (let low = high / 2; high - low > 1;) {
     const middle = Math.floor((low + high) / 2)
     if (isEnough(middle)) high = middle
@@ -146,7 +146,8 @@ export function testVersions(rows: Row[]): VersionTest[] {
     const isEnough = versions.reduce((sum, version) => sum + version.paid, 0) >= MIN_PAYERS
     let needed: number | null = null
     if (!settled && isEnough && others.every((other) => other.share < first.share)) {
-      needed = Math.max(...others.map((other) => Math.max(installsToSettle(first.share, other.share), Math.min(first.of, other.of) + 1)))
+      const each = others.map((other) => [installsToSettle(first.share, other.share), Math.min(first.of, other.of) + 1] as const)
+      needed = each.reduce<number | null>((most, [size, floor]) => most === null || size === null ? null : Math.max(most, size, floor), 0)
     }
     return [{ page, ahead: others[0]!.share === first.share ? null : first.name, settled, installs_needed_per_version: needed }]
   })
@@ -282,7 +283,7 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
       totals.revenue_not_linked_usd ? `$${totals.revenue_not_linked_usd} of $${totals.revenue_received_usd} is linked to no install.` : false,
       totals.purchases_without_price > 0 && `${totals.purchases_without_price} purchases or refunds came without a price, so the true revenue differs from what is shown.`,
       app.purchases_since && !mature ? `No new install here is ${WINDOW_DAYS} days old with purchases connected, so sources cannot be compared by what they earn yet.`
-        : app.purchases_since && payers < MIN_PAYERS && `Only ${payers} installs paid in their first ${WINDOW_DAYS} days. That is too few to rank anything.`,
+        : app.purchases_since && payers < MIN_PAYERS && `Of ${mature} new installs at least ${WINDOW_DAYS} days old, ${payers} paid in their first ${WINDOW_DAYS} days. That is too few to rank anything.`,
       app.platform === 'ios' && (apple
         ? 'For website visitors on iOS see "apple", which covers its own dates. An empty number means Apple gave none, not zero.'
         : `Apple has reported no finished week or month up to ${last}, so installs from the website are not known.`),

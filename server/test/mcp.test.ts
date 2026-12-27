@@ -224,6 +224,14 @@ test('a value too big for this process ends the query, not the process', async (
   assert.equal((await query('select 1 as n')).body.rows[0].n, 1)
 })
 
+test('the reader connects with the same encryption as the server, or not at all', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  for (const option of ['ssl=no-verify', 'sslmode=no-verify', 'sslmode=require']) {
+    const other = Object.assign(Object.create(pool) as typeof pool, { options: { connectionString: `${url.href}?${option}` } })
+    await assert.rejects(queryAsReader(other, b.appId, 'select 1'), /does not support SSL/, option)
+  }
+})
+
 test('whichever way the database address is written, the SQL runs as the reader', async () => {
   const { hostname, port, pathname } = url
   const [user, password] = [url.username, url.password]
@@ -323,4 +331,17 @@ test('an install is explained by either of its IDs', async () => {
 
 test('the brief in the guide is the brief the server gives', async () => {
   assert.ok((await readFile(new URL('../../docs/assistant.md', import.meta.url), 'utf8')).includes(WEEKLY_BRIEF))
+})
+
+// Last, because the query goes on in the background.
+test('a query that ignores the time limit holds one processor, not five, and says so', async () => {
+  const c = await world('F')
+  const endless = `select array_agg(g) && array_agg(-g) as x from generate_series(1, 150000) g`
+  const [first, second] = await Promise.all([query(endless, c.key), query('select 1 as n', c.key)])
+  assert.match(first.body.error, /too long/)
+  assert.match(second.body.error, /still running/)
+  assert.equal((await query('select 1 as n', b.key)).body.rows[0].n, 1, 'another app is not affected')
+  assert.equal((await call('report', {}, c.key)).isError, false)
+  const readers = () => pool.query(`select count(*)::int as n from pg_stat_activity where usename like 'openmmp\\_reader\\_%'`)
+  assert.equal((await readers()).rows[0].n, 1)
 })

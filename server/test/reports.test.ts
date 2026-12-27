@@ -219,7 +219,7 @@ test('payments of people who had the app before do not make a ranking look safe'
   assert.match((await run()).notes.join(' '), /No new install here is 14 days old/)
   await install('2026-11-02T00:00:00Z', { user: 'new' })
   await pay('new', '2026-11-03T00:00:00Z', 10)
-  assert.match((await run()).notes.join(' '), /Only 1 installs paid/)
+  assert.match((await run()).notes.join(' '), /Of 1 new installs at least 14 days old, 1 paid/)
 })
 
 test('the first customer of a new app is new', async () => {
@@ -295,6 +295,7 @@ test('when one version really is better', () => {
   assert.deepEqual(verdict(row('a', 20, 3), row('b', 20, 1)), [['a', false, null]], 'too few payers to say')
   assert.deepEqual(verdict(row(null, 2000, 200), row('b', 2000, 120)), [['no version', true, null]])
   assert.deepEqual(verdict(row('a', 200, 20)), [])
+  assert.deepEqual(verdict(row('a', 8979, 898), row('b', 8989, 899)), [['a', false, null]], 'as good as equal: no number of installs will do')
   // At the promised size, and not one install earlier, the same shares are settled.
   for (const [first, second] of [[row('a', 500, 10), row('b', 100, 0)], [row('a', 300, 10), row('b', 150, 0)], [row('a', 1000, 30), row('b', 1000, 15)]] as const) {
     const needed = testVersions([first, second])[0]!.installs_needed_per_version!

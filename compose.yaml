@@ -3,8 +3,13 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
-    # One careless query must not fill the disk, or the memory.
-    command: postgres -c temp_file_limit=1GB
+    # One careless query must not fill the disk or the memory. The memory limit is
+    # per process, so a query may not start more of them.
+    command: postgres -c temp_file_limit=1GB -c max_worker_processes=0
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
     ulimits:
       data: 536870912
     environment:

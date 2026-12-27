@@ -1,35 +1,40 @@
 import { randomBytes } from 'node:crypto'
 import type { Socket } from 'node:net'
 import pg from 'pg'
-import { parseIntoClientConfig } from 'pg-connection-string'
+import { parse } from 'pg-connection-string'
 import { RequestError, Turns } from './turns.ts'
 
 /**
  * Creates, or gives a new password to, the read-only login for one app. The
  * login's name decides which app it sees, so SQL run through it cannot switch.
  */
-export async function createReader(pool: pg.Pool, appId: string): Promise<{ user: string; password: string }> {
+export async function createReader(pool: pg.Pool, appId: string): Promise<{ user: string; password: string; database: string }> {
   const hex = appId.replaceAll('-', '').toLowerCase()
   if (!/^[0-9a-f]{32}$/.test(hex)) throw new Error('app ID must be a UUID')
   const user = `openmmp_reader_${hex}`
   const password = randomBytes(24).toString('hex')
   const exists = await pool.query('select from pg_roles where rolname = $1', [user])
   if (exists.rowCount === 0) {
-    await pool.query(`create role ${user} login connection limit 5 in role openmmp_reader password '${password}'`)
+    await pool.query(`create role ${user} login connection limit 1 in role openmmp_reader password '${password}'`)
   } else {
-    await pool.query(`alter role ${user} password '${password}'`)
+    await pool.query(`alter role ${user} connection limit 1 password '${password}'`)
   }
   // Only defaults: the query tool must also set these, because SQL can change them.
   await pool.query(`alter role ${user} set default_transaction_read_only = on`)
   await pool.query(`alter role ${user} set statement_timeout = '10s'`)
-  return { user, password }
+  // Otherwise a failed query can write a value of any size to the server's log. Only
+  // a superuser may set this, unless one has allowed it.
+  const { database, may_set } = (await pool.query<{ database: string; may_set: boolean }>(
+    `select current_database() as database, has_parameter_privilege('log_min_messages', 'set') as may_set`)).rows[0]!
+  if (may_set) await pool.query(`alter role ${user} set log_min_messages = fatal`)
+  return { user, password, database }
 }
 
 const MAX_ROWS = 200
 const MAX_CHARS = 40_000 // more than this and some assistants save the answer to a file instead of reading it
 /** Room for the largest allowed answer. Beyond it the connection is cut, since one huge value would end this process. */
 const MAX_BYTES = 35_000_000
-const logins = new Map<string, { user: string; password: string }>() // the passwords live only here
+const logins = new Map<string, Awaited<ReturnType<typeof createReader>>>() // the passwords live only here
 const turns = new Turns(6)
 
 /**
@@ -40,23 +45,43 @@ export function queryAsReader(pool: pg.Pool, appId: string, sql: string): Promis
   return turns.run(appId, () => run(pool, appId, sql))
 }
 
+/**
+ * A few things in Postgres, such as comparing two huge arrays, notice neither a
+ * time limit nor a cancelled connection, and hold a processor until they finish.
+ * So a login may have one connection, and nobody's SQL runs behind two of those.
+ */
+async function refuseIfBusy(pool: pg.Pool): Promise<void> {
+  const { rows } = await pool.query<{ n: number }>(
+    `select count(*)::int as n from pg_stat_activity where usename like 'openmmp\\_reader\\_%' and state = 'active'`)
+  if (rows[0]!.n >= 2) throw new RequestError('earlier queries are still running in the database; try again later')
+}
+
 async function connect(pool: pg.Pool, appId: string): Promise<pg.Client> {
-  for (let retry = true; ; retry = false) {
+  await refuseIfBusy(pool)
+  const giveUp = Date.now() + 2_000
+  for (let retry = true; ;) {
     const login = logins.get(appId) ?? await createReader(pool, appId)
     logins.set(appId, login)
     // Taken apart rather than edited as a URL: a user given as ?user= would win over ours.
     const client = new pg.Client({
-      ...parseIntoClientConfig(pool.options.connectionString!), ...login,
+      ...parse(pool.options.connectionString!) as unknown as pg.ClientConfig, ...login,
       connectionTimeoutMillis: 5_000,
-      query_timeout: 12_000, // for the few functions that do not notice statement_timeout
+      query_timeout: 12_000, // for what does not notice statement_timeout
     })
     client.on('error', () => {}) // the query itself reports it
     try {
       await client.connect()
       return client
     } catch (error) {
+      const { code } = error as { code?: string }
+      if (code === '53300') { // the last connection is still closing, or stuck
+        if (Date.now() > giveUp) throw new RequestError('the last query is still running in the database; try again later')
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        continue
+      }
       // Another copy of the server, started during an update, has set its own password.
-      if (!retry || (error as { code?: string }).code !== '28P01') throw error
+      if (!retry || code !== '28P01') throw error
+      retry = false
       logins.delete(appId)
     }
   }
