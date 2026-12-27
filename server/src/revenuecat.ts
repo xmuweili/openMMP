@@ -78,7 +78,8 @@ export async function storeRevenue(pool: pg.Pool, appId: string, event: Event): 
     const { kind, isMoney } = meaning
     // Can hold names and email addresses, which we have no use for.
     const { subscriber_attributes: _, ...raw } = event
-    const at = (kind !== 'refund' && isMoney && event.purchased_at_ms) || event.event_timestamp_ms
+    // A refund, and taking one back, count on the day they happen.
+    const at = (!kind.startsWith('refund') && isMoney && event.purchased_at_ms) || event.event_timestamp_ms
     const ids = new Set([event.app_user_id, event.original_app_user_id, ...event.aliases ?? []].filter((id): id is string => !!id))
     const { rowCount } = await db.query(
       `insert into mmp.revenue_events (app_id, source, source_id, user_id, user_ids, kind, product_id,

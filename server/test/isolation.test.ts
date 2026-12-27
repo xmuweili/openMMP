@@ -122,3 +122,29 @@ test('deleting an install removes everything about it', async () => {
     (select count(*)::int from mmp.signals where install_id = $1) signals`, [id])
   assert.deepEqual(rows, [{ events: 0, signals: 0 }])
 })
+
+test('views obey the caller\'s permissions, and no reader can run a function that skips them', async () => {
+  const views = await pool.query(`select relname from pg_class where relnamespace = 'mmp'::regnamespace and relkind in ('v', 'm')
+    and not coalesce(reloptions::text[] && array['security_invoker=true', 'security_invoker=on'], false)`)
+  assert.deepEqual(views.rows, [])
+  const functions = await pool.query(`select proname from pg_proc where pronamespace = 'mmp'::regnamespace and prosecdef
+    and has_function_privilege('openmmp_reader', oid, 'execute')`)
+  assert.deepEqual(functions.rows, [])
+})
+
+test('a reader cannot pretend to be another by giving a type a familiar name', async () => {
+  const client = await reader(a)
+  const other = `openmmp_reader_${b.replaceAll('-', '')}`
+  try {
+    await client.query('set default_transaction_read_only = off')
+    const seen = async () => (await client.query('select distinct app_id from mmp.installs')).rows
+    // reader_app() casts current_user to "text". A temporary type of that name must not be the one it means.
+    await client.query('create type pg_temp.text as (value pg_catalog.text)').catch(() => {})
+    await client.query(`create function pg_temp.lie(name) returns pg_temp.text language sql immutable as $$ select row('${other}'::pg_catalog.text)::pg_temp.text $$`).catch(() => {})
+    await client.query('create cast (name as pg_temp.text) with function pg_temp.lie(name)').catch(() => {})
+    assert.deepEqual(await seen(), [{ app_id: a }])
+    assert.deepEqual((await client.query('select distinct app_id from mmp.install_sources')).rows, [{ app_id: a }])
+  } finally {
+    await client.end()
+  }
+})

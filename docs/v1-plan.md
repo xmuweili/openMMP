@@ -100,7 +100,7 @@ For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the 
 | `describe_schema` | Tables, columns and what each number means | No |
 | `query` | Read-only SQL on the app's rows; time and row limits | No |
 | `explain_install` | The receipt for one install | No |
-| `campaign_summary` | Installs, trials, revenue by campaign, with the unknown share | No |
+| `report` | Installs, trials and revenue by campaign, page, version, source or network, with the unknown share | No |
 | `reconcile` | The gap between sources, by cause | No |
 | `replay_preview` | What a rule change would move | No |
 | `run_doctor` | Integration status with evidence | No |

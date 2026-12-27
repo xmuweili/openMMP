@@ -8,6 +8,7 @@ import { after, test } from 'node:test'
 import pg from 'pg'
 import { createApi } from '../src/api.ts'
 import { createApp } from '../src/apps.ts'
+import { withApp } from '../src/db.ts'
 import { createReader } from '../src/readers.ts'
 import { testDatabase } from './database.ts'
 
@@ -146,6 +147,56 @@ test('names and email addresses are not kept, and a reader sees revenue but no r
   await assert.rejects(reader.query('select raw from mmp.revenue_events'), { code: '42501' })
   await assert.rejects(reader.query('select revenuecat_key_hash from mmp.apps'), { code: '42501' })
   await reader.end()
+})
+
+test('a reversed refund counts on the day it is reversed', async () => {
+  const one = event({ type: 'REFUND_REVERSED', purchased_at_ms: now - 30 * 86_400_000 })
+  await post(one)
+  const { rows } = await pool.query('select occurred_at from mmp.revenue where source_id = $1', [one.id])
+  assert.equal(rows[0].occurred_at.getTime(), now)
+})
+
+test('real money goes to a real install before an earlier test build', async () => {
+  const test = await install('fay', 20)
+  await pool.query(`update mmp.installs set environment = 'test' where install_id = $1`, [test])
+  const alone = event({ app_user_id: 'fay', original_app_user_id: 'fay', aliases: ['fay'] })
+  await post(alone)
+  assert.equal((await revenue(alone.id)).install_id, test, 'better than nothing')
+  const real = await install('fay', 2)
+  assert.equal((await revenue(alone.id)).install_id, real)
+})
+
+test('linking is the same as comparing every purchase with every other, but fast', async () => {
+  const { appId } = await createApp(pool, { name: 'C', platform: 'ios', storeId: '3', rulesYaml })
+  const pick = (list: string[]) => list[Math.floor(Math.random() * list.length)]!
+  const people = Array.from({ length: 60 }, (_, i) => `p${i}`)
+  for (const user of people.slice(0, 40)) {
+    const id = randomUUID()
+    await pool.query(`insert into mmp.installs (app_id, install_id, first_open_at, environment) values ($1, $2, $3, $4)`,
+      [appId, id, new Date(now - Math.random() * 1e10), pick(['test', 'production', 'production'])])
+    await pool.query('insert into mmp.install_users values ($1, $2, $3, now())', [appId, id, user])
+    if (Math.random() < 0.3) await pool.query('insert into mmp.install_users values ($1, $2, $3, now()) on conflict do nothing', [appId, id, pick(people)])
+  }
+  const add = (ids: string[], environment: string) => pool.query(
+    `insert into mmp.revenue_events (app_id, source, source_id, user_ids, kind, environment, occurred_at, raw) values ($1, 'revenuecat', $2, $3, 'renewal', $4, now(), '{}')`,
+    [appId, randomUUID(), ids, environment])
+  for (let i = 0; i < 300; i++) await add(Array.from({ length: Math.floor(Math.random() * 3) }, () => pick(people)), pick(['test', 'production']))
+  const slow = `select r.source_id, first.install_id from mmp.revenue_events r left join lateral (
+      select i.install_id from mmp.install_users u join mmp.installs i using (app_id, install_id)
+      where u.app_id = r.app_id and u.user_id in (select unnest(r.user_ids) union
+        select unnest(o.user_ids) from mmp.revenue_events o where o.app_id = r.app_id and o.user_ids && r.user_ids)
+      order by (i.environment = r.environment) desc, i.first_open_at, i.install_id limit 1) first on true
+    where r.app_id = $1 order by 1`
+  const { rows } = await pool.query('select source_id, install_id from mmp.revenue where app_id = $1 order by 1', [appId])
+  assert.deepEqual(rows, (await pool.query(slow, [appId])).rows)
+  assert.ok(rows.some((row) => row.install_id) && rows.some((row) => !row.install_id))
+
+  await pool.query(`insert into mmp.revenue_events (app_id, source, source_id, user_ids, kind, environment, occurred_at, raw)
+    select $1, 'revenuecat', 'many-' || n, array['m' || n % 3000, '$RCAnonymousID:' || n % 5000], 'renewal', 'production', now(), '{}' from generate_series(1, 10000) n`, [appId])
+  await withApp(pool, appId, async (db) => {
+    await db.query(`set local statement_timeout = '5s'`)
+    assert.equal((await db.query('select count(*)::int as n from mmp.revenue')).rows[0].n, 10_300)
+  })
 })
 
 // RevenueCat's own examples, when a copy is at hand: SAMPLES=path/to/sample-events.md
