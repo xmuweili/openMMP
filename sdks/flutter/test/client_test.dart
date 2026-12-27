@@ -113,6 +113,7 @@ void main() {
     expect(install['environment'], 'test');
     expect(server.items[1]['install_id'], install['install_id']);
 
+    await clients.last.close();
     now = now.add(const Duration(hours: 2));
     await launch();
     await until(() => server.names.length == 3);
@@ -292,6 +293,7 @@ void main() {
     expect(server.names, ['install', 'apple_ads', 'session_start']);
     expect(server.items[1]['token'], 'token$asked', reason: 'a token from before the connection returned may have expired');
     expect(server.items[1]['install_id'], server.items[0]['install_id']);
+    await clients.last.close();
     final before = asked;
     now = now.add(const Duration(hours: 1));
     await launch();
@@ -340,6 +342,7 @@ void main() {
   test('a reinstall is recognised where the system allows it', () async {
     await launch();
     await until(() => server.names.length == 2);
+    await clients.last.close();
     await Directory(device.directory).delete(recursive: true);
     await launch();
     await until(() => server.names.length == 4);
