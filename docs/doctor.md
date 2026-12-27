@@ -27,7 +27,7 @@ It checks every app, or one with `-- --app <app id>`. An [AI assistant](assistan
 | `revenuecat` | Purchases, and how many are linked to an install |
 | `apple_ads` | What Apple answered to the phones' tokens |
 | `google_play`, `meta_ads` | What Google Play and Meta's apps said on Android |
-| `website` | Page views and store clicks |
+| `website` | Page views, store clicks, and visitors recognised by a pasted link or a user ID |
 | `apple_reports` | Imports of [Apple's numbers](web.md#4-import-apples-numbers) |
 | `channels` | Whether every channel that was seen is in [`running_channels`](rules.md#when-a-campaign-starts-or-ends) |
 | `jobs` | Work that failed or is late |

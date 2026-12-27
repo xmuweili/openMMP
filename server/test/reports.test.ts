@@ -26,12 +26,12 @@ async function world(platform: 'ios' | 'android' = 'android') {
     `insert into mmp.rule_sets (app_id, version, rules, activated_at) select app_id, $2, rules, $3 from mmp.rule_sets where rule_set_id = $1
      returning rule_set_id`, [live, version, activated_at])).rows[0].rule_set_id as string
 
-  async function decide(install: string, outcome: string, web?: { page: string; version?: string }, network = 'website', campaign: { id?: string; name?: string } = {}, ruleSet = live) {
+  async function decide(install: string, outcome: string, web?: { page: string; version?: string }, network = 'website', campaign: { id?: string; name?: string } = {}, ruleSet = live, clickedBefore = '1 hour') {
     const signal = outcome !== 'attributed' ? null : (await pool.query(
-      `insert into mmp.signals (app_id, install_id, source, status, engagement, network, campaign_id, campaign, raw)
-       values ($1, $2, $3, 'match', 'click', $4, $5, $6, $7) returning signal_id`,
+      `insert into mmp.signals (app_id, install_id, source, status, engagement, network, campaign_id, campaign, raw, engaged_at)
+       values ($1, $2, $3, 'match', 'click', $4, $5, $6, $7, (select first_open_at - $8::interval from mmp.installs where install_id = $2)) returning signal_id`,
       [appId, install, network === 'website' ? 'web_click' : 'play_referrer', network, campaign.id ?? null, campaign.name ?? null,
-        JSON.stringify(web ? { page: web.page, page_version: web.version ?? null, source: 'search' } : {})])).rows[0].signal_id
+        JSON.stringify(web ? { page: web.page, page_version: web.version ?? null, source: 'search' } : {}), clickedBefore])).rows[0].signal_id
     await pool.query(
       `insert into mmp.attributions (app_id, install_id, rule_set_id, outcome, winning_signal_id, network, campaign_id, campaign, receipt)
        values ($1, $2, $3, $4, $5, $6, $7, $8, '{}')`,
@@ -261,13 +261,15 @@ test("Apple's totals stay apart and always add up", async () => {
   await total('month', '2026-11-01', '', 'installs', 200)
   await total('month', '2026-12-01', 'a-1', 'installs', 999) // not over yet
   for (let i = 0; i < 6; i++) await decide(await install('2026-11-10T00:00:00Z'), 'attributed', { page: '/a' })
+  // Apple counts downloads within a day of the tap, so this one is not in its 40.
+  await decide(await install('2026-11-10T00:00:00Z'), 'attributed', { page: '/a' }, 'website', {}, undefined, '2 days')
   const pick = async (input: Partial<ReportInput> = {}) => {
     const { apple } = await run(input)
     return apple && [apple.period, apple.starts, apple.first_downloads, apple.of_which_measured, apple.only_in_total, apple.without_campaign, apple.sales_usd]
   }
   assert.deepEqual(await pick(), ['month', '2026-11-01', 240, 6, 34, 200, null])
   const { apple, totals } = await run()
-  assert.equal(totals.new_installs, 6, 'nothing of Apple is added to what was measured')
+  assert.equal(totals.new_installs, 7, 'nothing of Apple is added to what was measured')
   assert.deepEqual(apple!.pages.map((page) => [page.page, page.first_downloads, page.of_which_measured, page.only_in_total]), [['/a', 40, 6, 34], ['/b', null, null, null]])
   // Apple adds noise, so more can be measured than it reports.
   for (let i = 0; i < 37; i++) await decide(await install('2026-11-11T00:00:00Z'), 'attributed', { page: '/a' })

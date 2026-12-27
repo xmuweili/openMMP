@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { originValidationResponse } from '@modelcontextprotocol/server'
+import type { Rules } from '@openmmp/engine'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type pg from 'pg'
 import type { ZodError } from 'zod'
 import { hashKey } from './apps.ts'
 import { withApp, withoutApp } from './db.ts'
+import { decideInstalls } from './decide-install.ts'
 import { envelope, ingest, uuid } from './ingest.ts'
 import { createMcp } from './mcp.ts'
 import { RateLimit } from './rate-limit.ts'
@@ -128,16 +130,24 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
 
   const installId = (c: Context) => uuid.safeParse(c.req.param('id')).data
 
+  // Anyone with the public key can say that their install belongs to any user. So matches by user
+  // ID are left out here, as if there were none, or this would tell when that user tapped a link.
   api.get('/v1/installs/:id/attribution', async (c) => {
     const id = installId(c)
-    const row = id && await withApp(pool, c.get('appId'), async (db) => (await db.query(
-      `select a.receipt, r.version as rules_version, a.decided_at
-       from mmp.installs i
-       left join (mmp.attributions a join mmp.rule_sets r using (app_id, rule_set_id)) using (app_id, install_id)
-       where install_id = $1 order by r.activated_at desc nulls last limit 1`, [id])).rows[0])
-    if (!row) return c.json({ error: 'unknown install' }, 404)
-    if (!row.receipt) return c.json({ status: 'pending' }, 202)
-    return c.json({ status: 'decided', ...row.receipt, rules_version: row.rules_version, decided_at: row.decided_at })
+    const appId = c.get('appId')
+    const found = id && await withApp(pool, appId, async (db) => {
+      const install = (await db.query<{ version: number | null; rules: Rules | null }>(
+        `select r.version, r.rules
+         from mmp.installs i
+         left join (mmp.attributions a join mmp.rule_sets r using (app_id, rule_set_id)) using (app_id, install_id)
+         where install_id = $1 order by r.activated_at desc nulls last limit 1`, [id])).rows[0]
+      if (!install) return undefined
+      const [decided] = install.rules ? await decideInstalls(db, appId, [id], install.rules, true) : []
+      return { version: install.version, receipt: decided?.receipt }
+    })
+    if (!found) return c.json({ error: 'unknown install' }, 404)
+    if (!found.receipt) return c.json({ status: 'pending' }, 202)
+    return c.json({ status: 'decided', ...found.receipt, rules_version: found.version })
   })
 
   // Answers the same whether or not the install existed, so a retry succeeds.
@@ -147,6 +157,7 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
       await withApp(pool, c.get('appId'), async (db) => {
         await db.query('update mmp.revenue_events set install_id = null where install_id = $1', [id])
         await db.query(`delete from mmp.jobs where app_id = $1 and payload->>'install_id' = $2`, [c.get('appId'), id])
+        await db.query('delete from mmp.web_click_users where user_id in (select user_id from mmp.install_users where install_id = $1)', [id])
         await db.query('delete from mmp.installs where install_id = $1', [id])
       })
     }

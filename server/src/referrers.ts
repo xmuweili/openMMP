@@ -65,6 +65,18 @@ function fromMeta(
   }
 }
 
+interface WebClick { click_id: string; page: string; page_version: string | null; source: string | null; cta: string | null; clicked_at: Date }
+const CLICK = 'c.click_id, c.page, c.page_version, c.source, c.cta, c.clicked_at'
+
+const findClick = async (db: Client, clickId: string) =>
+  (await db.query<WebClick>(`select ${CLICK} from mmp.web_clicks c where click_id = $1`, [clickId.toLowerCase()])).rows[0]
+
+const fromClick = ({ clicked_at: engagedAt, ...click }: WebClick, method: 'referrer' | 'paste' | 'account', more = {}): Evidence => ({
+  source: 'web_click', method, status: 'match', engagement: 'click', engagedAt, network: 'website',
+  campaign: click.page_version ? `${click.page} (${click.page_version})` : click.page,
+  raw: { ...more, ...click },
+})
+
 const metaKey = async (db: Client) =>
   (await db.query<{ meta_key: string | null }>('select meta_key from mmp.apps')).rows[0]?.meta_key ?? null
 
@@ -75,16 +87,8 @@ async function readPlay(db: Client, referrer: string, clickedAt: Date | null): P
   const base = { engagement: 'click', engagedAt: clickedAt } as const
 
   const clickId = get('openmmp_click')
-  const click = clickId && (await db.query<{ page: string; page_version: string | null; source: string | null; cta: string | null; clicked_at: Date }>(
-    'select page, page_version, source, cta, clicked_at from mmp.web_clicks where click_id = $1', [clickId.toLowerCase()])).rows[0]
-  if (click) {
-    const { clicked_at: engagedAt, ...details } = click
-    return {
-      ...base, source: 'web_click', method: 'referrer', status: 'match', network: 'website', engagedAt,
-      campaign: click.page_version ? `${click.page} (${click.page_version})` : click.page,
-      raw: { referrer, click_id: clickId.toLowerCase(), ...details },
-    }
-  }
+  const click = clickId && await findClick(db, clickId)
+  if (click) return fromClick(click, 'referrer', { referrer })
 
   const content = sealedByMeta(get('utm_content'))
   if (content) return fromMeta(content, await metaKey(db), { ...base, method: 'play_referrer' }, referrer)
@@ -138,4 +142,34 @@ export async function storeMetaReferrer(
   }
   await store(db, appId, installId, evidence)
   return true
+}
+
+/**
+ * The click whose link the visitor pasted into the app. One that never arrived here still shows that a
+ * page of ours brought them, but not which or when: a match without a date, which decides nothing.
+ */
+export async function storePaste(db: Client, appId: string, installId: string, clickId: string) {
+  const { rowCount } = await db.query(`select from mmp.signals where install_id = $1 and method = 'paste'`, [installId])
+  if (rowCount) return false
+  const click = await findClick(db, clickId)
+  await store(db, appId, installId, click ? fromClick(click, 'paste')
+    : { source: 'web_click', method: 'paste', status: 'match', engagement: 'click', network: 'website', raw: { click_id: clickId } })
+  return true
+}
+
+/**
+ * The last store link this user tapped on the website before the app was on the phone, if they were
+ * signed in there. Only for the user's first install: a new phone was not brought by the click. The
+ * minute is how far a phone's clock may be off without being corrected.
+ */
+export async function storeAccountClick(db: Client, appId: string, installId: string, userId: string) {
+  const click = (await db.query<WebClick>(
+    `select ${CLICK} from mmp.installs i
+     join mmp.web_click_users w on w.user_id = $2
+     join mmp.web_clicks c on c.click_id = w.click_id and c.clicked_at < least(i.first_open_at, i.installed_at) + interval '1 minute'
+     where i.install_id = $1 and not exists (
+       select from mmp.install_users u join mmp.installs o using (app_id, install_id)
+       where u.user_id = $2 and o.environment = i.environment and (o.first_open_at, o.install_id) < (i.first_open_at, i.install_id))
+     order by c.clicked_at desc limit 1`, [installId, userId])).rows[0]
+  if (click) await store(db, appId, installId, fromClick(click, 'account'))
 }

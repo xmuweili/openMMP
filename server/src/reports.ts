@@ -176,8 +176,10 @@ async function appleTotals(db: Client, end: Date, prefer: 'week' | 'month') {
        coalesce(m.installs, 0)::int as measured, t.purchases::float8 as purchases, t.revenue_usd::float8 as sales_usd,
        t.proceeds_usd::float8 as proceeds_usd
      from mmp.web_page_totals t
-     left join (select page, page_version, count(*) as installs from mmp.install_sources
+     left join (select page, page_version, count(*) as installs from mmp.install_sources i
                 where kind = 'new' and network = 'website' and date_trunc($1, first_open_at at time zone 'UTC') = $2::date
+                  and exists (select from mmp.signals s where s.install_id = i.install_id and s.source = 'web_click'
+                              and s.engaged_at > i.first_open_at - interval '1 day') -- Apple counts no later ones
                 group by 1, 2) m on m.page = t.page and m.page_version is not distinct from t.page_version
      where t.period = $1 and t.day = $2::date
      order by t.revenue_usd desc nulls last, t.installs desc nulls last, t.clicks desc, t.campaign_token`, [latest.period, latest.day])).rows
@@ -232,7 +234,7 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
     const usd = (value: number | null, unpriced: number) => value !== null ? cents(value) : knowsMoney && !unpriced ? 0 : null
     const isNew = (line: Counted) => !['existing_user', 'reinstall', 'not_linked'].includes(line.credit)
     const all = counted.map((line): Row => {
-      // Before a web visitor can be recognised on iOS, "none measured" says nothing about how many there were.
+      // On iOS few web visitors can be recognised, so "none measured" says nothing about how many there were.
       const isBlind = app.platform === 'ios' && line.network === 'website' && !line.opened
       const [low, high] = line.mature ? shareRange(line.paid, line.mature) : [0, 0]
       const percent = (share: number) => Math.round(share * 1000) / 10
@@ -264,6 +266,7 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
       purchases_without_price: counted.reduce((sum, line) => sum + line.unpriced, 0),
     }
     const apple = app.platform === 'ios' ? await appleTotals(db, end, end.getTime() - start.getTime() < 28 * DAY ? 'week' : 'month') : null
+    const isMeasured = app.platform === 'ios' && counted.some((line) => line.network === 'website' && line.opened)
     const mature = counted.filter(isNew).reduce((sum, line) => sum + line.mature, 0)
     const payers = counted.filter(isNew).reduce((sum, line) => sum + line.paid, 0)
 
@@ -286,7 +289,8 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
         : app.purchases_since && payers < MIN_PAYERS && `Of ${mature} new installs at least ${WINDOW_DAYS} days old, ${payers} paid in their first ${WINDOW_DAYS} days. That is too few to rank anything.`,
       app.platform === 'ios' && (apple
         ? 'For website visitors on iOS see "apple", which covers its own dates. An empty number means Apple gave none, not zero.'
-        : `Apple has reported no finished week or month up to ${last}, so installs from the website are not known.`),
+        : `Apple has reported no finished week or month up to ${last}, so ${isMeasured ? 'how many installs the website brought is' : 'installs from the website are'} not known.`),
+      isMeasured && 'On iOS the website rows hold only visitors who pasted the link in the app or signed in on both sides. The rest could not be recognised.',
       apple && apple.sales_usd === null && "Apple's sales for that period have not arrived yet.",
       by === 'version' && 'Versions may have run on different dates, so season or traffic can explain a difference.',
     ].filter((note) => typeof note === 'string')

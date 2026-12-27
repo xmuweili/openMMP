@@ -33,7 +33,7 @@ install_sources: START HERE. One row per production install.
   network, campaign_id, campaign, ad_group_id, ad_group, ad_id, keyword_id
   evidence: the signal that decided. play_referrer with a utm network is only what the link claimed.
   engagement: click or view
-  page, page_version, page_source: for installs from the website
+  page, page_version, page_source: for installs from the website. On iOS only visitors who pasted or signed in
   rules_version
 
 revenue: one row per purchase event.
@@ -140,7 +140,7 @@ function build(pool: pg.Pool, appId: string): McpServer {
 
   server.registerTool('report', {
     title: 'Installs and revenue by source',
-    description: `Which campaign, web page, page version, traffic source or ad network brings installs and revenue. Start here for "which page or ad makes money", "what changed" and "how sure are we". by=campaign lists ads and web pages together; page, version and source add website views and clicks. Judge a source by first_14_days, which gives every install the same time to pay. revenue_received_usd is all money in the period, older customers included. from and to are UTC days, both included; the default is the last 30 days. To compare periods, call it twice. On iOS, web pages are in apple, not in rows.`,
+    description: `Which campaign, web page, page version, traffic source or ad network brings installs and revenue. Start here for "which page or ad makes money", "what changed" and "how sure are we". by=campaign lists ads and web pages together; page, version and source add website views and clicks. Judge a source by first_14_days, which gives every install the same time to pay. revenue_received_usd is all money in the period, older customers included. from and to are UTC days, both included; the default is the last 30 days. To compare periods, call it twice. On iOS, rows hold only the few website visitors who could be recognised; apple has the totals by page.`,
     inputSchema: reportInput,
     annotations: READ_ONLY,
   }, (input) => guarded(async () => JSON.stringify(await turns.run(appId, () => report(pool, appId, input)))))

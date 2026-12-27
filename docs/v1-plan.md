@@ -141,7 +141,7 @@ What works instead. **Decided: v1 ships all of these** (Apple's totals, account 
 |---|---|---|---|
 | **App Store campaign tokens** | The web script puts a short code for the page and version in the `ct=` token Apple already supports, which holds 30 characters. Apple reports downloads, sales and subscriptions per token. openMMP imports downloads and sales, and looks the code up | All iOS installs from the site, as totals | Totals only. Apple counts first downloads within 24 hours of the click, leaves out rows with fewer than 5 users and adds a little noise. Needs the account's provider token (`pt=`) |
 | **Account link** | The visitor signs in on the website, then in the app with the same account | Visitors who sign in on the web | Yes |
-| **Paste to continue** | The tapped link copies a code; on first open the app offers a "Continue where you left off" button using Apple's paste control | Visitors who tap it | Yes, with the user's own tap |
+| **Paste to continue** | The tapped link copies a link to the page; on first open the app offers a "Continue where you left off" button using Apple's paste control | Visitors who tap it | Yes, with the user's own tap |
 | **Custom product page per version** | Each tested page version links to its own App Store custom product page | Up to 70 versions | Totals per page from Apple. Apple also allows a deep link per page on iOS 18; whether it reaches a fresh install is unconfirmed |
 | **Universal link for returning visitors** | If the app is already installed, the link opens it with the click ID | Re-engagement only | Yes |
 
@@ -379,7 +379,7 @@ To confirm while building:
 - The exact string format of Meta's referrer, which its docs leave undefined.
 - Whether Apple reports tokens that were never created in App Store Connect. Its help describes creating them there first. Answered from its documentation: the detailed Downloads, Purchases and Subscription reports carry the token, complete within two to three days.
 - Whether a custom product page's deep link reaches the app on a first install.
-- Whether checking the pasteboard for a code, before the user taps, triggers Apple's paste prompt.
+- Whether checking the pasteboard for a code, before the user taps, triggers Apple's paste prompt. Answered: [no](https://developer.apple.com/documentation/uikit/uipasteboard), as long as only the kind of content is asked for.
 
 ## Sources
 

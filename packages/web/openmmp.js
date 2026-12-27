@@ -1,5 +1,5 @@
 // openMMP web script. Records page views and taps on app store links.
-// Sets no cookies. Stores an ID only after consent. Setup: docs/web.md
+// Sets no cookies. IDs only after consent. Setup: docs/web.md
 (function () {
   'use strict'
   var script = document.currentScript
@@ -11,6 +11,7 @@
   var query = new URLSearchParams(location.search)
   var first = true
   var consented = config.consent === 'granted'
+  var userId = config.user
   var view
 
   function uuid() {
@@ -80,6 +81,19 @@
     sendView()
   }
 
+  // The App Store passes nothing on to the app, so where the site asks for it the click
+  // travels on the clipboard, as a link back to this page. The app reads it only when the
+  // visitor taps Apple's paste button. Browsers allow this only during a tap.
+  function copy(clickId) {
+    var agent = navigator.userAgent
+    // An iPad says it is a Mac, but no Mac has a touch screen.
+    var isIos = /iP(hone|ad|od)/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1)
+    if (!consented || !('paste' in config) || !isIos) return
+    try {
+      navigator.clipboard.writeText(location.origin + location.pathname + '?openmmp_click=' + clickId).catch(function () {})
+    } catch (e) { /* only pages with https have a clipboard */ }
+  }
+
   /** Returns the store link with tracking added and records the click. Other links come back unchanged. */
   function link(href, cta) {
     var url
@@ -100,6 +114,8 @@
         if (!params.get('mt')) params.set('mt', '8')
         click.campaign_token = params.get('ct')
       }
+      if (consented && userId) click.user_id = userId.slice(0, 256)
+      copy(click.id)
     } else {
       var referrer = new URLSearchParams(params.get('referrer') || '')
       if (!Array.from(referrer.keys()).length) {
@@ -123,6 +139,9 @@
     } else if (view && !view.visitor_id && (view.visitor_id = visitor())) sendView()
   }
 
+  /** Who is signed in, by the ID your app gives to setUserId; nothing after signing out. Kept in memory, and sent only with taps on App Store links, after consent. */
+  function user(id) { userId = id ? String(id) : '' }
+
   // A second tap must start from the site's own link, not the one we changed.
   var originals = new WeakMap()
   function onClick(event) {
@@ -141,7 +160,7 @@
   document.addEventListener('click', onClick, true)
   document.addEventListener('auxclick', onClick, true)
 
-  window.openmmp = { page: page, link: link, consent: consent }
+  window.openmmp = { page: page, link: link, consent: consent, user: user }
 
   function start() { if (!view && !('manual' in config)) page() }
   // A page the browser loads ahead of time may never be seen.

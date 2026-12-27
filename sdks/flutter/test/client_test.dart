@@ -13,12 +13,14 @@ class FakeDevice implements Device {
   final String directory;
   bool? mark = false;
   bool broken = false;
+  bool link = true;
+  DateTime installedAt = DateTime.utc(2026);
   Future<List<Map<String, Object?>>> Function() found = () async => [];
 
   @override
   Future<DeviceInfo> describe() async {
     if (broken) throw StateError('no device');
-    return DeviceInfo(directory: directory, appVersion: '1.2', wasInstalledBefore: mark, installedAt: DateTime.utc(2026));
+    return DeviceInfo(directory: directory, appVersion: '1.2', wasInstalledBefore: mark, installedAt: installedAt);
   }
 
   @override
@@ -27,6 +29,8 @@ class FakeDevice implements Device {
   Future<void> clearMark() async => mark = false;
   @override
   Future<List<Map<String, Object?>>> evidence() => found();
+  @override
+  Future<bool> hasLink() async => link;
 }
 
 /// Behaves like the server: answers per item and remembers what it stored.
@@ -337,6 +341,55 @@ void main() {
     await client.setUserId('u2');
     client.resumed();
     await until(() => server.names.where((name) => name == 'user').length == 2);
+  });
+
+  const click = '0b5e9c1e-6a53-4c0e-9d0f-2f1f6a1c7b11';
+
+  test('a link pasted from the website names the click, once, and gives the page', () async {
+    device.installedAt = now;
+    server.intercept = offline;
+    final client = await launch();
+    expect(await client.canPaste(), isTrue);
+    expect(await client.pasted(' https://example.com/designs/42?openmmp_click=$click\n'), Uri.parse('https://example.com/designs/42'));
+    expect(await client.canPaste(), isFalse);
+    server.intercept = (_, __) => null;
+    await until(() => server.names.contains('paste'));
+    final item = server.items.last;
+    expect(item, {'type': 'paste', 'click_id': click, 'install_id': server.items.first['install_id']});
+  });
+
+  test('nothing else that was pasted is kept or sent', () async {
+    final client = await launch();
+    const others = ['my secret', '', 'https://example.com/reset?token=secret', 'https://example.com/a?b=secret&openmmp_click=$click',
+      'secret https://example.com/?openmmp_click=$click', 'https://example.com/?openmmp_click=secret', 'https://%zz/?openmmp_click=%'];
+    for (final text in others) {
+      expect(await client.pasted(text), isNull, reason: text);
+    }
+    client.resumed();
+    await settle();
+    expect(server.names, isNot(contains('paste')));
+    expect([for (final file in Directory(device.directory).listSync()) File(file.path).readAsStringSync()].join(), isNot(contains('secret')));
+  });
+
+  test('the paste button is offered only on the first day, with a link on the clipboard, after start and consent', () async {
+    device.installedAt = now;
+    final client = await launch(start: false);
+    expect(await client.canPaste(), isFalse);
+    await client.start(visible: true);
+    expect(await client.canPaste(), isTrue);
+    device.link = false;
+    expect(await client.canPaste(), isFalse);
+    device.link = true;
+    now = now.add(const Duration(hours: 23));
+    expect(await client.canPaste(), isTrue);
+    now = now.add(const Duration(hours: 2));
+    expect(await client.canPaste(), isFalse);
+    await client.setConsent(analytics: false);
+    expect(await client.pasted('https://example.com/?openmmp_click=$click'), isNull);
+  });
+
+  test('someone who had the app before it had the SDK is not offered the paste button', () async {
+    expect(await (await launch()).canPaste(), isFalse);
   });
 
   test('a reinstall is recognised where the system allows it', () async {

@@ -72,6 +72,7 @@ async function read(db: Client, appId: string) {
   // An error that holds "attribution" is the made-up answer Apple gives phones in developer mode.
   const answers = await all<Environment & {
     apple_match: number; apple_none: number; apple_sample: number; apple_failed: number; apple_error: string | null; apple_latest: boolean[] | null; play: number; meta: number
+    pasted: number; pasted_unknown: number; account: number
   }>(
     `select i.environment,
        count(*) filter (where source = 'apple_adservices' and status = 'match')::int as apple_match,
@@ -81,11 +82,15 @@ async function read(db: Client, appId: string) {
        (array_agg(raw->>'error' order by signal_id desc) filter (where source = 'apple_adservices' and raw ? 'error'))[1] as apple_error,
        (array_agg(status = 'error' and not raw ? 'attribution' order by signal_id desc) filter (where source = 'apple_adservices'))[1:3] as apple_latest,
        count(*) filter (where source = 'play_referrer' or method in ('referrer', 'play_referrer'))::int as play,
-       count(*) filter (where source = 'meta_referrer' and method is null)::int as meta
+       count(*) filter (where source = 'meta_referrer' and method is null)::int as meta,
+       count(*) filter (where method = 'paste' and engaged_at is not null)::int as pasted,
+       count(*) filter (where method = 'paste' and engaged_at is null)::int as pasted_unknown,
+       count(distinct install_id) filter (where method = 'account')::int as account
      from mmp.signals s join mmp.installs i using (app_id, install_id) where install_id = any($1) group by 1`, newest)
 
-  const [web] = await all<{ views: number; clicks: number; latest_view: Date | null; latest_click: Date | null; has_token: boolean | null }>(
-    `select v.*, c.*, (select campaign_token is not null from mmp.web_clicks order by clicked_at desc limit 1) as has_token
+  const [web] = await all<{ views: number; clicks: number; latest_view: Date | null; latest_click: Date | null; has_token: boolean | null; signed_in: number }>(
+    `select v.*, c.*, (select campaign_token is not null from mmp.web_clicks order by clicked_at desc limit 1) as has_token,
+       (select count(*)::int from mmp.web_click_users where stored_at > now() - interval '7 days') as signed_in
      from (select count(*) filter (where viewed_at > now() - interval '7 days')::int as views, max(viewed_at) as latest_view from mmp.web_page_views) v,
           (select count(*) filter (where clicked_at > now() - interval '7 days')::int as clicks, max(clicked_at) as latest_click from mmp.web_clicks) c`)
   const networks = await all<{ network: string; installs: number; latest: Date }>(
@@ -187,7 +192,7 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
   function user() {
     const evidence = installs.length ? newest(users, (one) => `${one.installs} with a user ID, latest ${at(one.latest)}`, 'none has a user ID') : 'No install has arrived.'
     if (users.length) return ok(evidence)
-    if (!app.has_revenuecat) return notUsed(evidence, 'Needed only to link purchases: await OpenMMP.setUserId(userId);')
+    if (!app.has_revenuecat) return notUsed(evidence, 'Needed only to link purchases, and website visitors who sign in: await OpenMMP.setUserId(userId);')
     return waiting(evidence, installs.length ? sameId : null)
   }
 
@@ -261,8 +266,16 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
   }
 
   function website() {
+    const found = speaking((row) => row.pasted + row.pasted_unknown + row.account)
+    const evidence = `${counted(web.views, 'page view')} and ${counted(web.clicks, 'store click')}${web.signed_in ? ` (${web.signed_in} by signed-in visitors)` : ''} in 7 days. `
+      + `Latest view: ${at(web.latest_view)}. Latest click: ${at(web.latest_click)}.`
+      + (found ? ` Newest ${kind(found)} installs: ${found.pasted} recognised by a pasted link and ${found.account} by a user ID.` : '')
+    // One can be a blocked request. All of them is a fault.
+    if (found?.pasted_unknown && !found.pasted) {
+      return problem(`${evidence} The app got ${counted(found.pasted_unknown, 'pasted link')} whose click never arrived here.`,
+        "Use the SDK key of this same app in the page's script and in the app. In the browser, tapping the store link must send a POST to /v1/web that is not blocked.")
+    }
     if (!web.latest_view && !web.latest_click) return notUsed('No page view and no store click has arrived.', 'Only if you have a website: add the script from docs/web.md to every page.')
-    const evidence = `${counted(web.views, 'page view')} and ${counted(web.clicks, 'store click')} in 7 days. Latest view: ${at(web.latest_view)}. Latest click: ${at(web.latest_click)}.`
     if (!web.latest_click) return waiting(evidence, `Open the site in an ordinary browser, not a headless one, and tap a link to the store page of this app. The link must have its ${isIos ? 'Apple ID' : 'package name'}.`)
     if (isIos && !web.has_token) {
       return problem(`${evidence} The latest click carried no campaign, so Apple cannot count what it led to.`,

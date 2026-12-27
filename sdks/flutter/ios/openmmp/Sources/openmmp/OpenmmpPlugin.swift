@@ -8,6 +8,9 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "openmmp", binaryMessenger: registrar.messenger())
     registrar.addMethodCallDelegate(OpenmmpPlugin(), channel: channel)
+    if #available(iOS 16, *) {
+      registrar.register(PasteButtonFactory(messenger: registrar.messenger()), withId: "openmmp/paste")
+    }
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -20,6 +23,13 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
       }
     case "evidence":
       evidence(result)
+    case "hasLink":
+      guard #available(iOS 16, *) else { return result(false) }
+      // Says only that there is a link. Reading it would make iOS ask the user.
+      UIPasteboard.general.detectPatterns(for: [.probableWebURL]) { found in
+        let hasLink = (try? found.get())?.isEmpty == false
+        DispatchQueue.main.async { result(hasLink) }
+      }
     case "markInstalled":
       Mark.set()
       result(nil)

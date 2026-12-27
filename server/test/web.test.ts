@@ -26,7 +26,7 @@ const clicks = async (appId: string, page: string) =>
   (await pool.query('select * from mmp.web_clicks where app_id = $1 and page = $2 order by clicked_at', [appId, page])).rows
 
 /** Opens a page with the script on it. `sent` resolves to the server's answers so far. */
-function visit(url: string, { referrer = '', attributes = '', body = '' } = {}) {
+function visit(url: string, { referrer = '', attributes = '', body = '', agent = SAFARI, touches = 5, hasClipboard = true } = {}) {
   const answers: Promise<Response>[] = []
   const dom = new JSDOM(`<body>${body}</body>`, {
     url, ...(referrer && { referrer }), runScripts: 'outside-only', pretendToBeVisual: true,
@@ -35,6 +35,9 @@ function visit(url: string, { referrer = '', attributes = '', body = '' } = {}) 
   const tag = new JSDOM(`<script src="https://m.example/openmmp.js" data-ios-key="${ios.sdkKey}" data-android-key="${android.sdkKey}"
     data-apple-provider="99" ${attributes}></script>`).window.document.querySelector('script')!
   Object.defineProperty(window.document, 'currentScript', { value: tag })
+  const copied: string[] = []
+  const navigator = { userAgent: agent, maxTouchPoints: touches, clipboard: hasClipboard ? { writeText: async (text: string) => { copied.push(text) } } : undefined }
+  for (const [name, value] of Object.entries(navigator)) Object.defineProperty(window.navigator, name, { value })
   Object.assign(window, {
     Request: class { get keepalive() { return true } },
     fetch: (to: string, init: RequestInit) => {
@@ -47,6 +50,7 @@ function visit(url: string, { referrer = '', attributes = '', body = '' } = {}) 
   window.eval(script)
   return {
     window,
+    copied,
     openmmp: (window as any).openmmp,
     sent: async () => (await Promise.all(answers)).map((answer) => answer.status),
     tap: (selector: string) => {
@@ -149,6 +153,58 @@ test('a single-page site reports its own route changes', async () => {
   const [next] = await views(ios.appId, '/spa-next')
   assert.deepEqual([start.page_version, start.utm], ['a', { utm_source: 'x' }])
   assert.deepEqual([next.page_version, next.utm, next.source], [null, {}, 'internal'])
+})
+
+const CONSENT = 'data-consent="granted"'
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'
+
+test('a link back to the page is copied only where the site asked, the visitor agreed and it is of use', async () => {
+  const at = 'https://example.com/copy?email=a@b.c'
+  const { tap, copied, sent } = visit(at, { body: APPLE + GOOGLE, attributes: `data-paste ${CONSENT}` })
+  tap('#google')
+  assert.deepEqual(copied, [])
+  tap('#apple')
+  await sent()
+  const [click] = await clicks(ios.appId, '/copy')
+  assert.deepEqual(copied, [`https://example.com/copy?openmmp_click=${click.click_id}`])
+
+  const others = { 'not asked for': { attributes: CONSENT }, 'no consent': { attributes: 'data-paste' },
+    'a Mac': { attributes: `data-paste ${CONSENT}`, agent: MAC, touches: 0 } }
+  for (const [name, options] of Object.entries(others)) {
+    const page = visit(at, { body: APPLE, ...options })
+    page.tap('#apple')
+    assert.deepEqual(page.copied, [], name)
+    await page.sent()
+  }
+  const ipad = visit(at, { body: APPLE, attributes: `data-paste ${CONSENT}`, agent: MAC })
+  ipad.tap('#apple')
+  assert.equal(ipad.copied.length, 1, 'an iPad')
+  await ipad.sent()
+})
+
+test('a page without a clipboard still leads to the store', async () => {
+  const { tap, sent } = visit('http://example.com/insecure', { body: APPLE, attributes: `data-paste ${CONSENT}`, hasClipboard: false })
+  assert.equal(tap('#apple').hostname, 'apps.apple.com')
+  assert.deepEqual(await sent(), [204, 204, 204])
+})
+
+test('who is signed in goes with the click, only after consent, and is not kept in the browser', async () => {
+  const { window, openmmp, tap, sent } = visit('https://example.com/account', { body: APPLE })
+  const signedIn = async () => (await pool.query(
+    `select u.user_id from mmp.web_clicks c left join mmp.web_click_users u using (app_id, click_id)
+     where app_id = $1 and page = '/account' order by c.clicked_at desc limit 1`, [ios.appId])).rows[0].user_id
+  const after = async (change: () => void) => { change(); tap('#apple'); await sent(); return signedIn() }
+  assert.equal(await after(() => openmmp.user(42)), null)
+  assert.equal(await after(() => openmmp.consent(true)), '42')
+  assert.doesNotMatch(JSON.stringify(window.localStorage), /42"/)
+  assert.equal(await after(() => openmmp.user()), null)
+  assert.equal(await after(() => { openmmp.user('u_1'); openmmp.consent(false) }), null)
+
+  const early = visit('https://example.com/early', { body: APPLE + GOOGLE, attributes: `data-user="u_2" ${CONSENT}` })
+  const bodies = (await Promise.all(['#apple', '#google'].map(async (link) => { early.tap(link); return early.sent() })))
+  assert.ok(bodies.flat().every((status) => status === 204))
+  const { rows } = await pool.query(`select u.user_id from mmp.web_clicks c left join mmp.web_click_users u using (app_id, click_id) where page = '/early' order by c.store`)
+  assert.deepEqual(rows, [{ user_id: 'u_2' }, { user_id: null }], 'the App Store only')
 })
 
 test('the script and the server make the same token, and it fits Apple\'s limit', async () => {

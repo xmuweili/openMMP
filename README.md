@@ -58,7 +58,7 @@ docs/              v1 plan, development guide, milestone and resources
 site/              Landing page for openmmp.io
 ```
 
-To put it on a server, see [deployment](docs/deploy.md). To change it, see the [development guide](docs/development.md). To track a website, see [website tracking](docs/web.md). An early [Flutter SDK](sdks/flutter/README.md) recognises Apple Ads, links, Google Ads and Meta ads, [RevenueCat](docs/revenue.md) adds purchases, and [the report](docs/report.md) shows which of them made money. [Doctor](docs/doctor.md) says what is connected and what is missing. [Change the rules](docs/rules.md) after seeing what would move. [Reconcile](docs/reconcile.md) says why a number differs from Apple's or RevenueCat's. [Connect your AI assistant](docs/assistant.md) and just ask.
+To put it on a server, see [deployment](docs/deploy.md). To change it, see the [development guide](docs/development.md). To track a website, see [website tracking](docs/web.md). An early [Flutter SDK](sdks/flutter/README.md) recognises Apple Ads, website visitors, links, Google Ads and Meta ads, [RevenueCat](docs/revenue.md) adds purchases, and [the report](docs/report.md) shows which of them made money. [Doctor](docs/doctor.md) says what is connected and what is missing. [Change the rules](docs/rules.md) after seeing what would move. [Reconcile](docs/reconcile.md) says why a number differs from Apple's or RevenueCat's. [Connect your AI assistant](docs/assistant.md) and just ask.
 
 ## Contributing
 

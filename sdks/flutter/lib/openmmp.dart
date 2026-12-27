@@ -9,6 +9,7 @@ import 'src/attribution.dart';
 import 'src/client.dart';
 import 'src/device.dart';
 import 'src/log.dart';
+import 'src/paste_to_continue.dart';
 import 'src/transport.dart';
 
 export 'src/attribution.dart' show Attribution, AttributionOutcome;
@@ -68,6 +69,24 @@ abstract final class OpenMMP {
   /// Records an event. [properties] can hold anything JSON can, up to 16 KB.
   static Future<void> track(String name, [Map<String, Object?> properties = const {}]) =>
       _with('track', (client) => client.track(name, properties));
+
+  /// Takes someone who came from your website back to the page they were on, and
+  /// tells which page brought them. For iOS 16 and later, where the App Store
+  /// passes nothing on. The website has to copy the link first (docs/web.md).
+  ///
+  /// [builder] gets Apple's paste button to place beside words of your own, such
+  /// as "Continue where you left off". It is called only when there is something
+  /// to offer: in the first day after the install, with a web link on the
+  /// clipboard. Otherwise the widget is empty. Put it on screen after [start].
+  ///
+  /// [onPage] gets the page. Treat it like any link from outside: anyone can
+  /// copy one. It is not called when something else was pasted.
+  static Widget pasteToContinue({
+    Key? key,
+    required Widget Function(BuildContext context, Widget button) builder,
+    required void Function(Uri page) onPage,
+  }) =>
+      PasteToContinue(key: key, client: _client, builder: builder, onPage: onPage);
 
   /// Remembered across launches. `false` stops collecting and discards what was
   /// not sent yet. Without a call, [start] counts as agreement.

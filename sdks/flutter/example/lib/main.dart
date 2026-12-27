@@ -51,6 +51,14 @@ class _ExampleState extends State<Example> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          OpenMMP.pasteToContinue(
+            builder: (context, button) => Column(children: [
+              const Text('Continue where you left off on our website'),
+              const SizedBox(height: 8),
+              button,
+            ]),
+            onPage: (page) => setState(() => _message = 'Came from ${page.path}'),
+          ),
           Text(_message),
           for (final MapEntry(key: label, value: action) in actions.entries)
             Padding(

@@ -19,15 +19,18 @@ export async function liveRules(db: Client, appId: string): Promise<RuleSet> {
 
 export type Decided = Decision & { install_id: string }
 
-/** Decides installs from what is stored about them. Live decisions, previews and new rules all come through here, so they cannot differ. */
-export async function decideInstalls(db: Client, appId: string, ids: string[], rules: Rules): Promise<Decided[]> {
+/**
+ * Decides installs from what is stored about them. Live decisions, previews and new rules all come through here, so they cannot differ.
+ * `forPhone` leaves out what is known only from a user ID; see the attribution endpoint in api.ts.
+ */
+export async function decideInstalls(db: Client, appId: string, ids: string[], rules: Rules, forPhone = false): Promise<Decided[]> {
   const installs = (await db.query<Install & { install_id: string }>(
     `select install_id, platform, first_open_at from mmp.installs join mmp.apps using (app_id)
      where app_id = $1 and install_id = any($2::uuid[]) order by install_id`, [appId, ids])).rows
   // Ordering and tie-breaks need a number, and bigint arrives as a string.
   const signals = Map.groupBy((await db.query<Signal & { install_id: string }>(
     `select install_id, signal_id::float8 as signal_id, source, method, status, engagement, engaged_at, network, campaign_id, campaign
-     from mmp.signals where app_id = $1 and install_id = any($2::uuid[])`, [appId, ids])).rows, (signal) => signal.install_id)
+     from mmp.signals where app_id = $1 and install_id = any($2::uuid[]) and not ($3 and method is not distinct from 'account')`, [appId, ids, forPhone])).rows, (signal) => signal.install_id)
   return installs.map((install) => ({ install_id: install.install_id, ...decide(install, signals.get(install.install_id) ?? [], rules) }))
 }
 
