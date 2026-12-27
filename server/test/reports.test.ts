@@ -185,6 +185,51 @@ test('no purchases known is not zero, and zero is not unknown', async () => {
   assert.deepEqual([after.totals.revenue_received_usd, after.rows[0]!.revenue_received_usd, after.rows[0]!.trials], [0, 0, 0])
 })
 
+test('a purchase without a price touches only the period and the window it falls in', async () => {
+  const { install, pay, run } = await world()
+  await install('2026-10-01T00:00:00Z')
+  await pay('x', '2026-10-02T00:00:00Z', 5)
+  await install('2026-11-28T00:00:00Z', { user: 'december' })
+  await pay('december', '2026-12-03T00:00:00Z', null)
+  assert.deepEqual([(await run()).totals.revenue_received_usd, (await run()).totals.purchases_without_price], [0, 0])
+  await install('2026-11-02T00:00:00Z', { user: 'day23' })
+  await pay('day23', '2026-11-25T00:00:00Z', null, 'refund')
+  const { totals, rows, notes } = await run({ to: '2026-11-27' })
+  assert.deepEqual([totals.revenue_received_usd, totals.purchases_without_price, rows[0]!.first_14_days!.revenue_usd], [null, 1, 0])
+  assert.match(notes.join(' '), /differs from what is shown/)
+})
+
+test('a period before purchases were connected has unknown revenue', async () => {
+  const { install, pay, run } = await world()
+  await install('2026-10-01T00:00:00Z')
+  await install('2026-11-02T00:00:00Z')
+  await pay('x', '2026-12-10T00:00:00Z', 5)
+  const { totals, rows } = await run()
+  assert.deepEqual([totals.revenue_received_usd, rows[0]!.revenue_received_usd, rows[0]!.trials], [null, null, null])
+})
+
+test('payments of people who had the app before do not make a ranking look safe', async () => {
+  const { install, pay, run } = await world()
+  await install('2026-10-01T00:00:00Z')
+  await pay('x', '2026-10-01T00:00:00Z', 1)
+  for (let i = 0; i < 12; i++) {
+    await install('2026-11-02T00:00:00Z', { user: `old${i}`, installed_at: '2025-01-01T00:00:00Z' })
+    await pay(`old${i}`, '2026-11-03T00:00:00Z', 10, 'renewal')
+  }
+  assert.match((await run()).notes.join(' '), /No new install here is 14 days old/)
+  await install('2026-11-02T00:00:00Z', { user: 'new' })
+  await pay('new', '2026-11-03T00:00:00Z', 10)
+  assert.match((await run()).notes.join(' '), /Only 1 installs paid/)
+})
+
+test('the first customer of a new app is new', async () => {
+  const { install, run } = await world()
+  await install('2026-11-02T00:01:00Z', { installed_at: '2026-11-02T00:00:20Z' })
+  await install('2026-11-02T00:05:00Z', { installed_at: '2026-11-01T22:00:00Z' })
+  const { totals } = await run()
+  assert.deepEqual([totals.new_installs, totals.existing_users], [1, 1])
+})
+
 test('a renamed campaign is still one campaign', async () => {
   const { decide, install, run } = await world()
   await install('2026-10-01T00:00:00Z')
@@ -210,6 +255,7 @@ test("Apple's totals stay apart and always add up", async () => {
     `insert into mmp.reported_totals (app_id, reporter, period, day, campaign_id, metric, value, as_of) values ($1, 'app_store_campaign', $2, $3, $4, $5, $6, $7)`,
     [appId, period, day, campaign, metric, value, as_of])
   assert.equal((await run()).apple, null)
+  assert.match((await run()).notes.join(' '), /up to 2026-11-30/)
   await total('month', '2026-11-01', 'a-1', 'installs', 40)
   await total('month', '2026-11-01', 'b-1', 'purchases', 9)
   await total('month', '2026-11-01', '', 'installs', 200)
@@ -243,12 +289,18 @@ test('when one version really is better', () => {
     credit: 'attributed', network: 'website', page: '/p', page_version, new_installs: installs, trials: 0, revenue_received_usd: 0,
     purchases_without_price: 0, first_14_days: { installs, paid, paid_percent_range: [0, 0], revenue_usd: 0 } })
   const verdict = (...rows: Row[]) => testVersions(rows).map(({ ahead, settled, installs_needed_per_version: needed }) => [ahead, settled, needed])
-  assert.deepEqual(verdict(row('a', 200, 20), row('b', 200, 12)), [['a', false, 694]])
+  assert.deepEqual(verdict(row('a', 200, 20), row('b', 200, 12)), [['a', false, 707]])
   assert.deepEqual(verdict(row('a', 2000, 200), row('b', 2000, 120)), [['a', true, null]])
   assert.deepEqual(verdict(row('a', 100, 10), row(null, 200, 20)), [[null, false, null]])
   assert.deepEqual(verdict(row('a', 20, 3), row('b', 20, 1)), [['a', false, null]], 'too few payers to say')
   assert.deepEqual(verdict(row(null, 2000, 200), row('b', 2000, 120)), [['no version', true, null]])
   assert.deepEqual(verdict(row('a', 200, 20)), [])
+  // At the promised size, and not one install earlier, the same shares are settled.
+  for (const [first, second] of [[row('a', 500, 10), row('b', 100, 0)], [row('a', 300, 10), row('b', 150, 0)], [row('a', 1000, 30), row('b', 1000, 15)]] as const) {
+    const needed = testVersions([first, second])[0]!.installs_needed_per_version!
+    const parted = (of: number) => shareRange(first.first_14_days!.paid / first.new_installs! * of, of)[0] > shareRange(second.first_14_days!.paid / second.new_installs! * of, of)[1]
+    assert.deepEqual([parted(needed), parted(needed - 1)], [true, false])
+  }
 })
 
 test('from a tap on a link to money in the report', async () => {

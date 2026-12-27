@@ -42,6 +42,8 @@ Build the [Dockerfile](../Dockerfile) and set `DATABASE_URL`. The settings are i
 - **Use `/healthz`** as the health check.
 - **For [AI assistants](assistant.md),** `DATABASE_URL` must lead straight to Postgres, not through a pooler such as PgBouncer, because their SQL runs as a login of its own. Give openMMP a database of its own too.
 
+  Two protections against a careless or hostile query come with the setup for one machine and have to be added elsewhere. Limit the memory and temporary disk space of a connection if your host lets you (`temp_file_limit`). And if the login in `DATABASE_URL` is not a superuser, have an admin run the last block of [0007_mcp.sql](../server/migrations/0007_mcp.sql) in openMMP's database: it takes away functions that could block every app at once.
+
 ## Apple's numbers
 
 With `APPLE_KEY_ID`, `APPLE_ISSUER_ID` and `APPLE_KEY` in `.env`, the server imports new reports every six hours. They have to be started once, as described in [web.md](web.md#4-import-apples-numbers).

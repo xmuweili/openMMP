@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto'
+import type { Socket } from 'node:net'
 import pg from 'pg'
+import { parseIntoClientConfig } from 'pg-connection-string'
+import { RequestError, Turns } from './turns.ts'
 
 /**
  * Creates, or gives a new password to, the read-only login for one app. The
@@ -24,31 +27,29 @@ export async function createReader(pool: pg.Pool, appId: string): Promise<{ user
 
 const MAX_ROWS = 200
 const MAX_CHARS = 40_000 // more than this and some assistants save the answer to a file instead of reading it
+/** Room for the largest allowed answer. Beyond it the connection is cut, since one huge value would end this process. */
+const MAX_BYTES = 35_000_000
 const logins = new Map<string, { user: string; password: string }>() // the passwords live only here
-let last: Promise<unknown> = Promise.resolve()
-
-/** Safe to show to whoever wrote the SQL. */
-export class QueryError extends Error {}
+const turns = new Turns(6)
 
 /**
  * Runs someone else's SQL as the app's own login, in a connection used once.
- * Rows come back as JSON text. One query at a time: the machine has room for
- * one careless query, not for several.
+ * Rows come back as JSON text.
  */
 export function queryAsReader(pool: pg.Pool, appId: string, sql: string): Promise<{ rows: string[]; more: boolean }> {
-  const result = last.then(() => run(pool, appId, sql))
-  last = result.catch(() => {})
-  return result
+  return turns.run(appId, () => run(pool, appId, sql))
 }
 
 async function connect(pool: pg.Pool, appId: string): Promise<pg.Client> {
   for (let retry = true; ; retry = false) {
     const login = logins.get(appId) ?? await createReader(pool, appId)
     logins.set(appId, login)
-    const url = new URL(pool.options.connectionString!)
-    url.username = login.user
-    url.password = login.password
-    const client = new pg.Client({ connectionString: url.href, connectionTimeoutMillis: 5_000 })
+    // Taken apart rather than edited as a URL: a user given as ?user= would win over ours.
+    const client = new pg.Client({
+      ...parseIntoClientConfig(pool.options.connectionString!), ...login,
+      connectionTimeoutMillis: 5_000,
+      query_timeout: 12_000, // for the few functions that do not notice statement_timeout
+    })
     client.on('error', () => {}) // the query itself reports it
     try {
       await client.connect()
@@ -63,11 +64,21 @@ async function connect(pool: pg.Pool, appId: string): Promise<pg.Client> {
 
 async function run(pool: pg.Pool, appId: string, sql: string) {
   const client = await connect(pool, appId)
+  const { stream } = (client as unknown as { connection: { stream: Socket } }).connection
+  let bytes = 0
+  stream.on('data', (chunk: Buffer) => {
+    if ((bytes += chunk.length) > MAX_BYTES) stream.destroy()
+  })
   try {
-    await client.query(`begin read only; set local statement_timeout = '10s'; set local time zone 'UTC'`)
+    // The login decides what is seen, so nothing runs before it is certain which one this is.
+    const { user } = (await client.query<{ user: string }>('select current_user::text as user')).rows[0]!
+    if (user !== logins.get(appId)?.user) throw new Error('connected as someone other than the app\'s reader')
+    // Planned for all rows, not the first few, and without the joins that
+    // Postgres picks when it guesses far too few rows.
+    await client.query(`begin read only; set local statement_timeout = '10s'; set local time zone 'UTC';
+      set local cursor_tuple_fraction = 1; set local enable_nestloop = off`)
     // Postgres's own grammar is the guard: a cursor takes only a query, and the extended
     // protocol only one statement. Without queryMode, pg would run "select 1; commit; ...".
-    // Cut in the database, so that one giant value cannot fill our memory.
     const declare = {
       queryMode: 'extended',
       text: `declare result no scroll cursor for
@@ -82,10 +93,13 @@ async function run(pool: pg.Pool, appId: string, sql: string) {
       if ((size += line.length) > MAX_CHARS) break
       kept.push(line)
     }
-    if (rows.length > 0 && kept.length === 0) throw new QueryError('the first row is longer than 40,000 characters; select fewer columns')
+    if (rows.length > 0 && kept.length === 0) throw new RequestError('the first row is longer than 40,000 characters; select fewer columns')
     return { rows: kept, more: kept.length < rows.length }
   } catch (error) {
-    if (error instanceof pg.DatabaseError) throw new QueryError(error.hint ? `${error.message} (${error.hint})` : error.message)
+    if (bytes > MAX_BYTES) throw new RequestError('the answer is far too large; select less')
+    // An error can quote a whole value.
+    if (error instanceof pg.DatabaseError) throw new RequestError([error.message, error.hint].filter(Boolean).join(' ').slice(0, 1000))
+    if ((error as Error).message === 'Query read timeout') throw new RequestError('the query took too long')
     throw error
   } finally {
     await client.end().catch(() => {})

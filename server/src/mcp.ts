@@ -3,8 +3,9 @@ import type pg from 'pg'
 import { z } from 'zod'
 import { withApp } from './db.ts'
 import { uuid } from './ingest.ts'
-import { queryAsReader, QueryError } from './readers.ts'
-import { report, ReportError, reportInput } from './reports.ts'
+import { queryAsReader } from './readers.ts'
+import { report, reportInput } from './reports.ts'
+import { RequestError, Turns } from './turns.ts'
 
 // Some clients read only the first 512 characters, so those have to stand alone.
 const INSTRUCTIONS = `openMMP shows where a mobile app's installs and revenue come from: web pages, page versions, ads and campaigns. Read-only, one app. Start with report. Use explain_install for why one install was credited, and query (after describe_schema) only when those cannot answer.
@@ -94,15 +95,18 @@ async function guarded(work: () => Promise<string>) {
   try {
     return answer(await work())
   } catch (error) {
-    if (error instanceof QueryError || error instanceof ReportError) return answer(JSON.stringify({ error: error.message }), true)
+    if (error instanceof RequestError) return answer(JSON.stringify({ error: error.message }), true)
     console.error('mcp tool failed:', error)
     return answer(JSON.stringify({ error: 'internal error' }), true)
   }
 }
 
+/** Reports and receipts read a lot, so they take turns and leave the other connections to the SDK's traffic. */
+const turns = new Turns(6)
+
 async function explainInstall(pool: pg.Pool, appId: string, id: string) {
   const installs = await withApp(pool, appId, async (db) => {
-    await db.query(`set local statement_timeout = '15s'`)
+    await db.query(`set local statement_timeout = '15s'; set local enable_nestloop = off`)
     return (await db.query(
       `select i.install_id, i.environment = 'test' as is_test, s.kind, i.first_open_at, i.installed_at, i.country, i.app_version,
          coalesce(d.receipt, '{"status": "pending"}') as receipt, d.version as rules_version, d.decided_at, m.purchases
@@ -134,14 +138,14 @@ function build(pool: pg.Pool, appId: string): McpServer {
     description: `Which campaign, web page, page version, traffic source or ad network brings installs and revenue. Start here for "which page or ad makes money", "what changed" and "how sure are we". by=campaign lists ads and web pages together; page, version and source add website views and clicks. Judge a source by first_14_days, which gives every install the same time to pay. revenue_received_usd is all money in the period, older customers included. from and to are UTC days, both included; the default is the last 30 days. To compare periods, call it twice. On iOS, web pages are in apple, not in rows.`,
     inputSchema: reportInput,
     annotations: READ_ONLY,
-  }, (input) => guarded(async () => JSON.stringify(await report(pool, appId, input))))
+  }, (input) => guarded(async () => JSON.stringify(await turns.run(appId, () => report(pool, appId, input)))))
 
   server.registerTool('explain_install', {
     title: 'Why an install was credited',
     description: 'Why one install was credited to a source: every signal considered, whether it was accepted and why, and what the customer paid. Give an install ID, or the user ID the app shares with RevenueCat.',
     inputSchema: z.strictObject({ id: z.string().min(1).max(256).refine((value) => !value.includes('\0')) }),
     annotations: READ_ONLY,
-  }, ({ id }) => guarded(async () => JSON.stringify(await explainInstall(pool, appId, id))))
+  }, ({ id }) => guarded(async () => JSON.stringify(await turns.run(appId, () => explainInstall(pool, appId, id)))))
 
   server.registerTool('query', {
     title: 'Read-only SQL',

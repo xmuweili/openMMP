@@ -3,11 +3,13 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import pg from 'pg'
 import { after, test } from 'node:test'
 import { createApi } from '../src/api.ts'
 import { createApp } from '../src/apps.ts'
 import { SCHEMA, WEEKLY_BRIEF } from '../src/mcp.ts'
-import { createReader } from '../src/readers.ts'
+import { createPool, withApp } from '../src/db.ts'
+import { createReader, queryAsReader } from '../src/readers.ts'
 import { testDatabase } from './database.ts'
 
 const { pool, url } = await testDatabase()
@@ -174,7 +176,7 @@ test('large and slow queries are stopped', async () => {
   assert.deepEqual([wide.body.rows.length, wide.body.more_rows], [2, true])
   const started = Date.now()
   const slow = await Promise.all([query(`select set_config('statement_timeout', '0', false), pg_sleep(60)`), query('select 7 as seven')])
-  assert.match(slow[0].body.error, /timeout/)
+  assert.match(slow[0].body.error, /timeout|too long/)
   assert.equal(slow[1].body.rows[0].seven, 7)
   assert.ok(Date.now() - started < 15_000)
 })
@@ -193,11 +195,63 @@ test('ordinary queries work as written', async () => {
 })
 
 test('several at once all get an answer, also after the password changed', async () => {
-  const run = () => Promise.all(['select 1 as n', 'select broken', 'select 3 as n', 'select 4 as n', 'select 5 as n'].map((sql) => query(sql)))
+  const run = () => Promise.all(['select 1 as n', 'select broken', 'select 3 as n', 'select 4 as n'].map((sql) => query(sql)))
   const values = (list: Awaited<ReturnType<typeof run>>) => list.map((one) => one.body.rows?.[0].n ?? 'error')
-  assert.deepEqual(values(await run()), [1, 'error', 3, 4, 5])
+  assert.deepEqual(values(await run()), [1, 'error', 3, 4])
   await createReader(pool, a.appId)
-  assert.deepEqual(values(await run()), [1, 'error', 3, 4, 5])
+  assert.deepEqual(values(await run()), [1, 'error', 3, 4])
+})
+
+test('one app cannot fill the queue for the others, not even with a batch', async () => {
+  const batch = Array.from({ length: 30 }, (_, id) => ({ ...legacy('tools/call', { name: 'query', arguments: { sql: 'select pg_sleep(0.3)' } }), id }))
+  const flood = post(batch)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const started = Date.now()
+  assert.equal((await query('select 1 as n', b.key)).body.rows[0].n, 1)
+  assert.ok(Date.now() - started < 3000)
+  const text = await (await flood).text()
+  assert.equal(text.match(/too many requests at once/g)!.length, 24)
+  const reports = await (await post(batch.map((one) => ({ ...one, params: { name: 'report', arguments: {} } })))).text()
+  assert.equal(reports.match(/too many requests at once/g)!.length, 24)
+})
+
+test('a value too big for this process ends the query, not the process', async () => {
+  for (const sql of [`select repeat('x', 600000000)::int`, `select 1) openmmp_row union all select repeat('x', 600000000) from (select 1`]) {
+    assert.match((await query(sql)).body.error, /far too large/)
+  }
+  const { text } = await query(`select repeat('x', 1000000)::int`)
+  assert.ok(text.length < 2000)
+  assert.equal((await query('select 1 as n')).body.rows[0].n, 1)
+})
+
+test('whichever way the database address is written, the SQL runs as the reader', async () => {
+  const { hostname, port, pathname } = url
+  const [user, password] = [url.username, url.password]
+  for (const address of [
+    url.href, `postgres://${hostname}:${port}${pathname}?user=${user}&password=${password}`,
+    `postgres://${user}:${password}@${pathname}?host=${hostname}&port=${port}`, `postgres://${pathname}?host=${hostname}&port=${port}&user=${user}&password=${password}`,
+  ]) {
+    const other = createPool(address)
+    try {
+      const { rows } = await queryAsReader(other, a.appId, 'select current_user::text as who, count(*) from mmp.installs')
+      assert.deepEqual(rows.map((row) => JSON.parse(row)), [{ who: `openmmp_reader_${a.appId.replaceAll('-', '')}`, count: 1 }], address.replace(password, '...'))
+    } finally {
+      await other.end()
+    }
+  }
+})
+
+test('a superuser can take away what reaches past a read-only query, and the server still works', async () => {
+  const admin = new pg.Client({ connectionString: Object.assign(new URL(process.env.TEST_DATABASE_URL!), { pathname: url.pathname }).href })
+  await admin.connect()
+  const migration = await readFile(new URL('../migrations/0007_mcp.sql', import.meta.url), 'utf8')
+  await admin.query(migration.slice(migration.indexOf('do $$')))
+  await admin.end()
+  for (const sql of ['select pg_try_advisory_lock(1)', 'select pg_advisory_xact_lock_shared(1, 2)', `select pg_logical_emit_message(false, 'x', 'y')`, `select xpath('/a', '<a/>')`]) {
+    assert.match((await query(sql)).body.error, /permission denied/, sql)
+  }
+  const { rows } = await withApp(pool, a.appId, (db) => db.query('select pg_advisory_xact_lock(1) is not null as ok'))
+  assert.equal(rows.length, 1, 'deciding an install needs this lock')
 })
 
 test('text written by outsiders stays inside the data', async () => {

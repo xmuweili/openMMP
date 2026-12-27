@@ -1,6 +1,7 @@
 import type pg from 'pg'
 import { z } from 'zod'
 import { withApp, type Client } from './db.ts'
+import { RequestError } from './turns.ts'
 
 const DAY = 86_400_000
 /** How long a new install gets to pay before versions or campaigns are compared. */
@@ -18,8 +19,6 @@ export const reportInput = z.strictObject({
   to: z.iso.date().optional(),
 })
 export type ReportInput = z.infer<typeof reportInput>
-/** A request that cannot be answered, in words the caller may see. */
-export class ReportError extends Error {}
 
 export interface Row {
   credit: 'attributed' | 'organic' | 'unknown' | 'pending' | 'existing_user' | 'reinstall' | 'not_linked'
@@ -64,12 +63,13 @@ const IN_PERIOD = 'r.occurred_at >= $1 and r.occurred_at < $2'
 // Stores can date a purchase slightly before the first open.
 const EARLY = `r.occurred_at >= p.first_open_at - interval '1 day' and r.occurred_at < p.first_open_at + interval '${WINDOW_DAYS} days'`
 const PAID = `'purchase', 'trial_conversion', 'renewal', 'one_time_purchase'`
+const UNPRICED = `r.amount_usd is null and r.kind in (${PAID}, 'refund', 'refund_reversed')`
 
 function mainQuery(by: ReportInput['by']): string {
   const names = Object.keys(DIMENSIONS[by]).map((name) => `, ${name}`).join('')
   const chosen = Object.entries(DIMENSIONS[by]).map(([name, sql]) => `, case when kind = 'new' then ${sql} end as ${name}`).join('')
   const web = (table: string, at: string, counts: string) => WEB[by] ? `
-      union all select 'attributed', 'website', ${WEB[by]}, false, false, null, null, null, null, null, ${counts}
+      union all select 'attributed', 'website', ${WEB[by]}, false, false, null, null, null, null, null, null, ${counts}
       from mmp.${table} where ${at} >= $1 and ${at} < $2` : ''
   return `
     with people as (
@@ -83,15 +83,15 @@ function mainQuery(by: ReportInput['by']): string {
         sum(r.amount_usd) filter (where ${EARLY}) as early,
         bool_or(${EARLY} and r.kind in (${PAID}) and r.amount_usd is distinct from 0) as has_paid,
         bool_or(${EARLY} and r.kind = 'trial') as had_trial,
-        count(*) filter (where r.amount_usd is null and r.kind in (${PAID}, 'refund', 'refund_reversed')
-          and (${IN_PERIOD} or p.is_opened and ${EARLY})) as unpriced
+        count(*) filter (where ${UNPRICED} and ${IN_PERIOD}) as unpriced,
+        count(*) filter (where ${UNPRICED} and ${EARLY}) as early_unpriced
       from mmp.revenue r left join people p using (install_id)
       where r.environment = 'production' group by r.install_id
     ), facts as (
       select coalesce(credit, 'not_linked') as credit, network${names},
         coalesce(is_opened, false) as is_opened,
         coalesce(is_opened and first_open_at >= $3::timestamptz and first_open_at <= $4, false) as is_mature,
-        had_trial, has_paid, early, received, unpriced, 0 as views, 0 as clicks
+        had_trial, has_paid, early, early_unpriced, received, unpriced, 0 as views, 0 as clicks
       from people full join money using (install_id)${web('web_page_views', 'viewed_at', '1, 0')}${web('web_clicks', 'clicked_at', '0, 1')}
     )
     select credit, network${names},
@@ -100,7 +100,7 @@ function mainQuery(by: ReportInput['by']): string {
       count(*) filter (where is_mature)::int as mature,
       count(*) filter (where is_mature and has_paid)::int as paid,
       (sum(early) filter (where is_mature))::float8 as early,
-      coalesce(sum(unpriced) filter (where is_mature), 0)::int as early_unpriced,
+      coalesce(sum(early_unpriced) filter (where is_mature), 0)::int as early_unpriced,
       sum(received)::float8 as received, coalesce(sum(unpriced), 0)::int as unpriced,
       sum(views)::int as views, sum(clicks)::int as clicks
     from facts group by credit, network${names}
@@ -115,6 +115,19 @@ export function shareRange(hits: number, of: number): [low: number, high: number
   const spread = z * Math.sqrt(share * (1 - share) / of + z * z / (4 * of * of))
   const scale = 1 + z * z / of
   return [Math.max(0, (middle - spread) / scale), Math.min(1, (middle + spread) / scale)]
+}
+
+/** The smallest number of installs of each version at which these shares would no longer look like luck. */
+function installsToSettle(better: number, worse: number): number {
+  const isEnough = (of: number) => shareRange(better * of, of)[0] > shareRange(worse * of, of)[1]
+  let high = 1
+  while (!isEnough(high)) high *= 2
+  for (let low = high / 2; high - low > 1;) {
+    const middle = Math.floor((low + high) / 2)
+    if (isEnough(middle)) high = middle
+    else low = middle
+  }
+  return high
 }
 
 /** For each page with several versions: which one leads, and whether that could be luck. */
@@ -133,10 +146,7 @@ export function testVersions(rows: Row[]): VersionTest[] {
     const isEnough = versions.reduce((sum, version) => sum + version.paid, 0) >= MIN_PAYERS
     let needed: number | null = null
     if (!settled && isEnough && others.every((other) => other.share < first.share)) {
-      const root = (share: number) => Math.sqrt(share * (1 - share))
-      needed = Math.max(...others.map((other) => Math.max(
-        Math.ceil((1.96 * (root(first.share) + root(other.share)) / (first.share - other.share)) ** 2),
-        Math.min(first.of, other.of) + 1)))
+      needed = Math.max(...others.map((other) => Math.max(installsToSettle(first.share, other.share), Math.min(first.of, other.of) + 1)))
     }
     return [{ page, ahead: others[0]!.share === first.share ? null : first.name, settled, installs_needed_per_version: needed }]
   })
@@ -198,11 +208,11 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
   const last = to ?? day(from ? Math.min(now.getTime(), time(from) + 365 * DAY) : now)
   const first = from ?? day(time(last) - 29 * DAY)
   const [start, end] = [new Date(time(first)), new Date(time(last) + DAY)]
-  if (start >= end) throw new ReportError('from must not be after to')
-  if (end.getTime() - start.getTime() > 366 * DAY) throw new ReportError('a report covers at most 366 days')
+  if (start >= end) throw new RequestError('from must not be after to')
+  if (end.getTime() - start.getTime() > 366 * DAY) throw new RequestError('a report covers at most 366 days')
 
   return withApp(pool, appId, async (db) => {
-    await db.query(`set local statement_timeout = '15s'`)
+    await db.query(`set local statement_timeout = '15s'; set local time zone 'UTC'; set local enable_nestloop = off`)
     const app = (await db.query<{
       name: string; platform: 'ios' | 'android'; has_revenuecat: boolean; tracking_since: Date | null; purchases_since: Date | null
       running_channels: string[] | null
@@ -213,13 +223,14 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
          (select rules->'running_channels' from mmp.rule_sets where activated_at <= now()
           order by activated_at desc, version desc limit 1) as running_channels
        from mmp.apps`)).rows[0]
-    if (!app) throw new ReportError('unknown app')
+    if (!app) throw new RequestError('unknown app')
     const counted = (await db.query<Counted>(mainQuery(by), [start, end, app.purchases_since, new Date(now.getTime() - WINDOW_DAYS * DAY)])).rows
 
-    // Nothing recorded is only zero once purchases are known to arrive and none lacks a price.
-    const usd = (value: number | null, unpriced: number) => value !== null ? cents(value) : app.purchases_since && !unpriced ? 0 : null
+    // Nothing recorded is only zero if purchases were arriving by then and none lacks a price.
+    const knowsMoney = app.purchases_since !== null && app.purchases_since < end
+    const usd = (value: number | null, unpriced: number) => value !== null ? cents(value) : knowsMoney && !unpriced ? 0 : null
+    const isNew = (line: Counted) => !['existing_user', 'reinstall', 'not_linked'].includes(line.credit)
     const all = counted.map((line): Row => {
-      const isNew = !['existing_user', 'reinstall', 'not_linked'].includes(line.credit)
       // Before a web visitor can be recognised on iOS, "none measured" says nothing about how many there were.
       const isBlind = app.platform === 'ios' && line.network === 'website' && !line.opened
       const [low, high] = line.mature ? shareRange(line.paid, line.mature) : [0, 0]
@@ -229,11 +240,11 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
         network: line.network,
         ...Object.fromEntries(Object.keys(DIMENSIONS[by]).map((name) => [name, line[name] as string | null])),
         ...(WEB[by] && { views: line.views, store_clicks: line.clicks }),
-        new_installs: isBlind ? null : isNew ? line.opened : 0,
-        trials: isBlind || !isNew || !app.purchases_since ? null : line.trials,
+        new_installs: isBlind ? null : isNew(line) ? line.opened : 0,
+        trials: isBlind || !isNew(line) || !knowsMoney ? null : line.trials,
         revenue_received_usd: isBlind && line.received === null ? null : usd(line.received, line.unpriced),
         purchases_without_price: line.unpriced,
-        first_14_days: line.mature && isNew ? {
+        first_14_days: line.mature && isNew(line) ? {
           installs: line.mature, paid: line.paid, paid_percent_range: [percent(low), percent(high)], revenue_usd: usd(line.early, line.early_unpriced),
         } : null,
       }
@@ -252,8 +263,8 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
       purchases_without_price: counted.reduce((sum, line) => sum + line.unpriced, 0),
     }
     const apple = app.platform === 'ios' ? await appleTotals(db, end, end.getTime() - start.getTime() < 28 * DAY ? 'week' : 'month') : null
-    const mature = counted.reduce((sum, line) => sum + line.mature, 0)
-    const payers = counted.reduce((sum, line) => sum + line.paid, 0)
+    const mature = counted.filter(isNew).reduce((sum, line) => sum + line.mature, 0)
+    const payers = counted.filter(isNew).reduce((sum, line) => sum + line.paid, 0)
 
     const list = cut(all.toSorted((a, b) =>
       (b.revenue_received_usd ?? -Infinity) - (a.revenue_received_usd ?? -Infinity) || (b.new_installs ?? -1) - (a.new_installs ?? -1)
@@ -266,15 +277,15 @@ export async function report(pool: pg.Pool, appId: string, { by, from, to }: Rep
       !app.has_revenuecat && !app.purchases_since ? 'Purchases are not connected, so there is no revenue to show. See docs/revenue.md.'
         : !app.purchases_since ? 'RevenueCat is connected, but no real purchase has arrived yet.'
           : app.purchases_since > start && `Purchases are known only since ${day(app.purchases_since)}.`,
-      totals.unknown > 0 && `${totals.unknown} of ${totals.new_installs} new installs have an unknown source. They are not organic: `
-        + `the rules say these channels are running, and not all of them could answer: ${app.running_channels?.join(', ') || 'none'}.`,
+      totals.unknown > 0 && `${totals.unknown} of ${totals.new_installs} new installs have an unknown source. They are not organic: something that `
+        + `could have sent them gave no clear answer.${app.running_channels?.length ? ` Running, by the rules: ${app.running_channels.join(', ')}.` : ''}`,
       totals.revenue_not_linked_usd ? `$${totals.revenue_not_linked_usd} of $${totals.revenue_received_usd} is linked to no install.` : false,
-      totals.purchases_without_price > 0 && `${totals.purchases_without_price} purchases came without a price, so revenue is at least what is shown.`,
+      totals.purchases_without_price > 0 && `${totals.purchases_without_price} purchases or refunds came without a price, so the true revenue differs from what is shown.`,
       app.purchases_since && !mature ? `No new install here is ${WINDOW_DAYS} days old with purchases connected, so sources cannot be compared by what they earn yet.`
         : app.purchases_since && payers < MIN_PAYERS && `Only ${payers} installs paid in their first ${WINDOW_DAYS} days. That is too few to rank anything.`,
       app.platform === 'ios' && (apple
         ? 'For website visitors on iOS see "apple", which covers its own dates. An empty number means Apple gave none, not zero.'
-        : 'Apple has reported no finished week or month yet, so installs from the website are not known.'),
+        : `Apple has reported no finished week or month up to ${last}, so installs from the website are not known.`),
       apple && apple.sales_usd === null && "Apple's sales for that period have not arrived yet.",
       by === 'version' && 'Versions may have run on different dates, so season or traffic can explain a difference.',
     ].filter((note) => typeof note === 'string')

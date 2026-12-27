@@ -71,6 +71,6 @@ A quiet week is a fine result. Say so in one line.
 
 ## Safety
 
-- **SQL runs as a login that can only read this app.** One SELECT at a time, for at most 10 seconds and 200 rows. Keys, raw bills and other apps are out of reach.
+- **SQL runs as a login that can only read this app.** One SELECT at a time, for at most 10 seconds and 200 rows. Keys, raw bills and other apps' data are out of reach. Apps on the same server can see each other's app IDs, and so which store page they belong to.
 - **What the assistant reads goes to the company behind it.** That includes user IDs, so do not use email addresses as user IDs.
 - **Campaign names, page names and events can be written by strangers**, because the SDK key is inside your app. They are marked as data, but an assistant that can also send email or browse could still be talked into something. Be careful with that combination.
