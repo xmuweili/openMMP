@@ -8,6 +8,8 @@ compatibility: Needs a shell, an openMMP server, and for Flutter a simulator, em
 
 You are done when doctor is green **and** says `ok`, not `not used`, for every part you were asked to add. Code that compiles is not done.
 
+Asked for a website only? Then you are done when `key`, `website`, `channels` and `jobs` are `ok`. `install` and `events` stay waiting; do not add the SDK unless asked.
+
 ## Rules
 
 1. **Keys stay out of sight.** Never print, log or commit anything that starts with `omk_`, `omr_` or `omw_`, and do not open files that hold one. Commands that make a key print it once: send their output to a file outside the project, or let the user run them.
@@ -21,6 +23,7 @@ Look in the project first, then ask for the rest in one message:
 
 - The server's address, and the app's ID there. iOS and Android are two apps with two keys. No server yet: [deploy.md](https://github.com/xmuweili/openMMP/blob/main/docs/deploy.md).
 - Which parts: the app, a website, RevenueCat.
+- **With Xcode 27** (`xcodebuild -version`), an app whose `IPHONEOS_DEPLOYMENT_TARGET` is below 15.0 no longer builds. Ask whether the minimum may become iOS 15, which drops older phones. See "If the build fails" below.
 - **When may collecting start:** at launch, or after the app's own consent question? On first launch openMMP records a random install ID, app and system version, device model, install time, the tracking permission status (it never asks for it), and which ad or link led to the install. It stores no IP address and no advertising ID.
 
 Run doctor once before you change anything:
@@ -48,6 +51,8 @@ grep 'App ID' ~/openmmp-ios-key.txt
 | `problem` | Something shows a fault | Fix it first |
 | `not used` | Nobody has begun with it | Leave it, unless you were asked to add it |
 
+An `ok` line can carry a next step too. It is a suggestion: tell the user, and do not act on it yourself.
+
 Work from the top. If a next step needs time, a person, a store or a real phone, stop and say so instead of trying again.
 
 ## 2. The Flutter app
@@ -60,9 +65,14 @@ If the project has a place for keys that is not in git, use it. Otherwise make `
 
 ```bash
 echo openmmp.json >> .gitignore
+umask 077
 printf '{ "OPENMMP_ENDPOINT": "%s", "OPENMMP_IOS_KEY": "%s", "OPENMMP_ANDROID_KEY": "" }\n' \
   https://in.example.com "$(sed -n 's/^SDK key: *//p' ~/openmmp-ios-key.txt)" > openmmp.json
 ```
+
+Use the server's real address. In debug builds it may be `http://`, for example `http://127.0.0.1:8080` from an iOS simulator. Flutter copies these values into `ios/Flutter/Generated.xcconfig`, `ios/Flutter/flutter_export_environment.sh` and `.dart_tool`. Check that git ignores them, and do not open them.
+
+Adding the package can also create `ios/Podfile` and change files under `ios/`. That is normal and belongs in git.
 
 Add `lib/openmmp.dart`:
 
@@ -103,9 +113,9 @@ Record what the app wants to count with `OpenMMP.track('design_created', {'room'
 flutter run -d <simulator or emulator> --dart-define-from-file=openmmp.json
 ```
 
-Keep it running in the background, wait about ten seconds, and run doctor. Debug builds count as test installs, so reports stay clean. `key`, `install`, `events` and `jobs` should be `ok`, with a test install from the last minutes.
+Keep it running in the background, wait about ten seconds, and run doctor. When all goes well openMMP prints nothing, so only doctor shows it. End the background task when you are done. Debug builds count as test installs, so reports stay clean. `key`, `install`, `events` and `jobs` should be `ok`, with a test install from the last minutes.
 
-An install is sent once. To see a new one, delete the app first: `xcrun simctl uninstall booted <bundle ID>` or `adb uninstall <package>`.
+An install is sent once. To see a new one, delete the app first: `xcrun simctl uninstall <simulator ID> <bundle ID>` or `adb uninstall <package>`.
 
 If nothing arrives, look for `openMMP` in the output of `flutter run`:
 
@@ -116,11 +126,11 @@ If nothing arrives, look for `openMMP` in the output of `flutter run`:
 | `no answer` | The address is wrong or cannot be reached. From an Android emulator this computer is `10.0.2.2`, not `localhost` |
 | `endpoint must use https` | Only debug builds may use http |
 | `was ignored: call OpenMMP.init first` | A call came before `startOpenMMP` |
-| Nothing | `start` was not reached, or `setConsent(analytics: false)` was called on this phone earlier; delete the app |
+| Nothing, and doctor sees no install | `start` was not reached, or `setConsent(analytics: false)` was called on this phone earlier; delete the app |
 
 No line and no install can also mean that the key belongs to another app on the server.
 
-If the build fails with Xcode 27:
+If the build fails with Xcode 27 (to prove the setup while the user decides about iOS 15, put `FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET=15.0` before `flutter`: it changes that build only):
 
 - "does not contain architectures": put `FLUTTER_XCODE_ARCHS=arm64` before `flutter`.
 - "deployment target ... is set to 13.0": Xcode 27 wants iOS 15 or later. **Ask first**, because it drops older phones. Then set `IPHONEOS_DEPLOYMENT_TARGET = 15.0` in `ios/Runner.xcodeproj/project.pbxproj`, `platform :ios, '15.0'` in `ios/Podfile`, and after `flutter_additional_ios_build_settings(target)` add:

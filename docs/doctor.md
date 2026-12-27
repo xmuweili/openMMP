@@ -32,7 +32,7 @@ It checks every app, or one with `-- --app <app id>`. An [AI assistant](assistan
 | `channels` | Whether every channel that was seen is in [`running_channels`](rules.md#when-a-campaign-starts-or-ends) |
 | `jobs` | Work that failed or is late |
 
-**On the first day** `key`, `install` and `events` are waiting. One launch of a debug build turns them `ok`. **Before you pay for ads,** `install` should show real installs.
+**On the first day** `key`, `install` and `events` are waiting. One launch of a debug build turns them `ok`. If you track only a website, `install` and `events` stay waiting until the app has the SDK. That is expected. **Before you pay for ads,** `install` should show real installs.
 
 The output holds no keys, no user IDs and nothing written by strangers, so you can paste it.
 

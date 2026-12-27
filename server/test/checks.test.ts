@@ -7,6 +7,7 @@ import { text } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { createApi } from '../src/api.ts'
+import { queueAppleImports } from '../src/apple-schedule.ts'
 import { createApp } from '../src/apps.ts'
 import { runChecks, type Check } from '../src/checks.ts'
 import { decideInstall } from '../src/decide-install.ts'
@@ -193,6 +194,54 @@ test('channels: one that is seen but not listed is a problem, and dates are unde
   ({ by } = await run())
   assert.deepEqual([by.channels!.state, by.jobs!.state], ['problem', 'waiting'])
   assert.match(by.channels!.evidence, /has "web"; allowed/)
+})
+
+test('what worked once does not hide that it has stopped', async () => {
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+  const list = (appId: string, ...entries: string[]) => pool.query(
+    `update mmp.rule_sets set rules = jsonb_set(rules, '{running_channels}', $2) where app_id = $1`, [appId, JSON.stringify(entries)])
+
+  // The site is visited again, weeks after its entry ended.
+  const site = await world()
+  await site.visit({ campaign_token: 'x' })
+  await list(site.appId, `website to ${day(-20)}`)
+  assert.match((await site.run()).by.channels!.next!, /beside the entry that ended/)
+  await list(site.appId, `website to ${day(-20)}`, `website from ${day(0)}`)
+  assert.equal((await site.run()).states.channels, 'ok')
+
+  // Apple answered in the past, and the server cannot reach it now.
+  const ios = await world({ channels: 'apple_ads' })
+  const { install_id } = await ios.launch('production')
+  await ios.signal(install_id, 'apple_adservices', 'no_match', { attribution: false })
+  assert.equal((await ios.run()).states.apple_ads, 'ok')
+  for (let i = 0; i < 3; i++) await ios.signal(install_id, 'apple_adservices', 'error', { error: 'no usable answer in 14 tries: fetch failed' })
+  const { by } = await ios.run()
+  assert.equal(by.apple_ads!.state, 'problem')
+  assert.match(by.apple_ads!.next!, /reaches Apple/)
+  await list(ios.appId, `apple_ads to ${day(-1)}`)
+  assert.equal((await ios.run()).states.apple_ads, 'ok', 'no alarm about a channel that has ended')
+
+  // Google Play named one Meta ad, but the app never asks Meta's own apps.
+  const android = await world({ platform: 'android', channels: 'meta_ads' })
+  const ids: string[] = []
+  for (let i = 0; i < 10; i++) ids.push((await android.launch('production')).install_id)
+  await android.signal(ids[0]!, 'meta_referrer', 'match', {}, 'meta_ads')
+  await pool.query(`update mmp.signals set method = 'play_referrer' where app_id = $1`, [android.appId])
+  await android.signal((await android.launch('test')).install_id, 'meta_referrer', 'no_match', {})
+  const meta = (await android.run()).by.meta_ads!
+  assert.equal(meta.state, 'problem')
+  assert.match(meta.next!, /metaAppId/)
+  await list(android.appId, `meta_ads to ${day(-1)}`)
+  assert.equal((await android.run()).states.meta_ads, 'ok')
+})
+
+test('an import that failed in the past is forgotten when the next is queued', async () => {
+  const { appId } = await world()
+  await pool.query(`insert into mmp.jobs (app_id, kind, status, last_error) values ($1, 'apple_reports', 'failed', 'Apple answered 403')`, [appId])
+  await queueAppleImports(pool)
+  const { rows } = await pool.query(`select status, last_error from mmp.jobs where app_id = $1 and kind = 'apple_reports'`, [appId])
+  assert.deepEqual(rows, [{ status: 'queued', last_error: null }])
+  await pool.query(`delete from mmp.jobs where kind = 'apple_reports'`)
 })
 
 test('Apple reports: needed only once the website sends people, and a report from today outweighs a failed import', async () => {

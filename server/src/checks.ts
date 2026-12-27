@@ -1,4 +1,4 @@
-import { readRunning, RulesError } from '@openmmp/engine'
+import { readRunning, RulesError, type Channel, type Rules } from '@openmmp/engine'
 import type pg from 'pg'
 import { withApp, type Client } from './db.ts'
 import { RequestError } from './turns.ts'
@@ -49,11 +49,12 @@ async function read(db: Client, appId: string) {
   const all = async <T extends pg.QueryResultRow>(sql: string, values: unknown[] = []) => (await db.query<T>(sql, values)).rows
   const [app] = await all<{
     name: string; platform: 'ios' | 'android'; now: Date; has_revenuecat: boolean; has_meta_key: boolean; running: string[] | null
+    windows: Rules['windows'] | null
   }>(
     `select name, platform, now() as now, revenuecat_key_hash is not null as has_revenuecat, meta_key is not null as has_meta_key,
-       (select rules->'running_channels' from mmp.rule_sets where activated_at <= now()
-        order by activated_at desc, version desc limit 1) as running
-     from mmp.apps`)
+       rules->'running_channels' as running, rules->'windows' as windows
+     from mmp.apps left join lateral (
+       select rules from mmp.rule_sets where activated_at <= now() order by activated_at desc, version desc limit 1) live on true`)
   if (!app) throw new RequestError('no app with that ID')
 
   const installs = await all<Environment & { total: number; latest: Date; newest: string[] }>(
@@ -70,7 +71,7 @@ async function read(db: Client, appId: string) {
      from mmp.install_users u join mmp.installs i using (app_id, install_id) where install_id = any($1) group by 1`, newest)
   // An error that holds "attribution" is the made-up answer Apple gives phones in developer mode.
   const answers = await all<Environment & {
-    apple_match: number; apple_none: number; apple_sample: number; apple_failed: number; apple_error: string | null; play: number; meta: number
+    apple_match: number; apple_none: number; apple_sample: number; apple_failed: number; apple_error: string | null; apple_latest: boolean[] | null; play: number; meta: number
   }>(
     `select i.environment,
        count(*) filter (where source = 'apple_adservices' and status = 'match')::int as apple_match,
@@ -78,6 +79,7 @@ async function read(db: Client, appId: string) {
        count(*) filter (where source = 'apple_adservices' and status = 'error' and raw ? 'attribution')::int as apple_sample,
        count(*) filter (where source = 'apple_adservices' and status = 'error' and not raw ? 'attribution')::int as apple_failed,
        (array_agg(raw->>'error' order by signal_id desc) filter (where source = 'apple_adservices' and raw ? 'error'))[1] as apple_error,
+       (array_agg(status = 'error' and not raw ? 'attribution' order by signal_id desc) filter (where source = 'apple_adservices'))[1:3] as apple_latest,
        count(*) filter (where source = 'play_referrer' or method in ('referrer', 'play_referrer'))::int as play,
        count(*) filter (where source = 'meta_referrer' and method is null)::int as meta
      from mmp.signals s join mmp.installs i using (app_id, install_id) where install_id = any($1) group by 1`, newest)
@@ -86,8 +88,8 @@ async function read(db: Client, appId: string) {
     `select v.*, c.*, (select campaign_token is not null from mmp.web_clicks order by clicked_at desc limit 1) as has_token
      from (select count(*) filter (where viewed_at > now() - interval '7 days')::int as views, max(viewed_at) as latest_view from mmp.web_page_views) v,
           (select count(*) filter (where clicked_at > now() - interval '7 days')::int as clicks, max(clicked_at) as latest_click from mmp.web_clicks) c`)
-  const networks = await all<{ network: string; installs: number }>(
-    `select s.network, count(distinct install_id)::int as installs from mmp.signals s join mmp.installs i using (app_id, install_id)
+  const networks = await all<{ network: string; installs: number; latest: Date }>(
+    `select s.network, count(distinct install_id)::int as installs, max(coalesce(s.engaged_at, i.first_open_at)) as latest from mmp.signals s join mmp.installs i using (app_id, install_id)
      where i.environment = 'production' and i.received_at > now() - interval '7 days' and s.status = 'match'
        and s.network in ('apple_ads', 'google_ads', 'meta_ads', 'website') group by 1 order by 1`)
   const [meta] = await all<{ problem: string | null; received_at: Date }>(
@@ -122,19 +124,20 @@ const kind = ({ environment }: Environment) => (environment === 'test' ? 'test' 
 function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleKey: boolean): Check[] {
   const { app, installs, events, users, answers, purchases, web, meta, reports, jobs } = facts
   const isIos = app.platform === 'ios'
-  // Listed until a month after the end, because installs from the last ads still arrive.
-  let running: string[] = []
-  let isRunning = (_channel: string) => false
+  let entries: ReturnType<typeof readRunning>[] = []
   let unreadable: string | undefined
   try {
-    const entries = (app.running ?? []).map(readRunning)
-    const now = app.now.getTime()
-    running = [...new Set(entries.filter(({ from, to }) => from <= now && now < to + 30 * 86_400_000).map(({ channel }) => channel))]
-    isRunning = (channel) => entries.some((one) => one.channel === channel && one.from <= now && now < one.to)
+    entries = (app.running ?? []).map(readRunning)
   } catch (error) {
     if (!(error instanceof RulesError)) throw error
     unreadable = error.message
   }
+  const now = app.now.getTime()
+  const running = [...new Set(entries.filter(({ from, to }) => from <= now && now < to).map(({ channel }) => channel))]
+  const isRunning = (channel: Channel) => running.includes(channel)
+  /** Whether the list explains something seen then. Like the engine, it lets a channel that ended count until its window has passed. */
+  const isListed = (name: string, seen: Date) => entries.some(({ channel, from, to }) => channel === name && from <= now
+    && seen.getTime() < to + Math.max(app.windows?.[channel === 'apple_ads' ? 'apple_ads_click' : 'click'] ?? 0, app.windows?.view ?? 0))
   const real = installs.find((one) => one.environment === 'production')?.total ?? 0
   const isEnough = real >= ENOUGH
 
@@ -196,7 +199,8 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
         : notUsed('No RevenueCat key is set.', `Only if you use RevenueCat: ${COMPOSE} set-secret -w @openmmp/server -- --app ${appId} --name revenuecat (prints a secret), then docs/revenue.md.`)
     }
     const evidence = purchases.map((one) => `${one.environment === 'test' ? 'Sandbox' : 'Real'}: ${counted(one.events, 'purchase event')}, ${one.linked} linked to an install, latest ${at(one.latest)}.`).join(' ')
-    const lost = (environment: string, atLeast: number) => purchases.some((one) => one.environment === environment && !one.linked && one.since >= atLeast)
+    const lost = (environment: string, atLeast: number) => purchases.some((one) => one.environment === environment && one.since >= atLeast
+      && (environment === 'test' ? !one.linked : one.linked * 10 < one.since))
     // Someone testing has the new version. Customers may not have it yet, so theirs prove nothing.
     if (lost('test', 1)) return problem(`${evidence} The app has linked users, and a sandbox purchase after that belongs to none of them.`, sameId)
     if (lost('production', ENOUGH)) return waiting(`${evidence} Customers on a version without the SDK cannot be linked.`, `If most have the new version: ${sameId}`)
@@ -217,8 +221,10 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
       one?.apple_error && `Last reason: ${short(one.apple_error)}.`,
       queued && `${counted(queued.count, 'token')} waiting for Apple${queued.error ? `, last answer: ${short(queued.error)}` : ''}.`,
     ].filter(Boolean).join(' ') || 'No phone has sent an Apple Ads token. Simulators have none.'
-    if (one && one.apple_match + one.apple_none + one.apple_sample) return ok(evidence)
-    if (!running.includes('apple_ads')) return notUsed(evidence, 'The day you start Apple Ads, add "apple_ads from <that day>" to running_channels (docs/rules.md).')
+    // It may have worked before and be cut off now.
+    const isCutOff = one?.apple_latest?.length === 3 && one.apple_latest.every(Boolean) && !/invalid|answered/.test(one.apple_error ?? '')
+    if (one && one.apple_match + one.apple_none + one.apple_sample && !(isCutOff && isRunning('apple_ads'))) return ok(evidence)
+    if (!isRunning('apple_ads')) return notUsed(evidence, 'The day you start Apple Ads, add "apple_ads from <that day>" to running_channels (docs/rules.md).')
     const reason = one?.apple_error ?? queued?.error
     if (reason && !/invalid|answered/.test(reason)) {
       return problem(evidence, `See whether the server reaches Apple; any number means yes: docker compose exec -T server node -e "fetch('https://api-adservices.apple.com/').then((r) => console.log(r.status), console.log)"`)
@@ -244,12 +250,14 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
       return app.has_meta_key ? waiting(`${evidence} A key is set now.`, `If you have replaced it since, wait for the next install from a Meta ad. If not, set the right one: ${setKey}`)
         : problem(evidence, `Set the key from Meta's app dashboard: ${setKey}`)
     }
+    // Google Play can name a Meta ad too, but only Meta's apps can say that there was none.
+    const [evidence, next] = [`meta_ads is running, by the rules, but Meta's apps have said nothing about a real install. There are ${real}.`, "Pass your Facebook app ID: OpenMMP.init(..., metaAppId: '...')"]
+    if (isRunning('meta_ads') && isEnough && !answers.some((row) => row.environment === 'production' && row.meta)) return problem(evidence, `${next}, and release the app.`)
     if (meta) return ok(`Latest install from a Meta ad, with its campaign: ${at(meta.received_at)}.`)
     const one = speaking((row) => row.meta)
     if (one) return ok(`Newest ${kind(one)} installs: Meta's apps answered ${counted(one.meta, 'time')}.`)
-    if (!running.includes('meta_ads')) return notUsed("Meta's apps have said nothing about an install.", 'When you run Meta ads, pass metaAppId to OpenMMP.init and add "meta_ads from <the day they start>" to running_channels (docs/rules.md).')
-    const [evidence, next] = [`meta_ads is in running_channels, but Meta's apps have said nothing about an install. There are ${real} real ones.`, "Pass your Facebook app ID: OpenMMP.init(..., metaAppId: '...')"]
-    return isEnough ? problem(evidence, `${next}, and release the app.`) : waiting(evidence, `${next}, and run the app on a phone that has Facebook or Instagram.`)
+    if (!isRunning('meta_ads')) return notUsed("Meta's apps have said nothing about an install.", 'When you run Meta ads, pass metaAppId to OpenMMP.init and add "meta_ads from <the day they start>" to running_channels (docs/rules.md).')
+    return waiting(evidence, `${next}, and run the app on a phone that has Facebook or Instagram.`)
   }
 
   function website() {
@@ -282,17 +290,23 @@ function judge(appId: string, facts: Awaited<ReturnType<typeof read>>, hasAppleK
   function channels() {
     if (!app.running) return problem('The app has no active rules, so nothing can be decided.', `Look for one without a date: ${PSQL} "select version, activated_at from mmp.rule_sets where app_id = '${appId}'"`)
     if (unreadable) return problem(`${short(unreadable)}. No install can be decided.`, `Correct the list. ${editRules}`)
-    const seen = new Map(facts.networks.map(({ network, installs: count }) => [network, counted(count, 'real install')]))
-    if (web.views || web.clicks) seen.set('website', [seen.get('website'), counted(web.views, 'page view'), counted(web.clicks, 'store click')].filter(Boolean).join(', '))
-    const missing = [...seen.keys()].filter((name) => !running.includes(name))
+    const seen = new Map(facts.networks.map(({ network, installs: count, latest }) => [network, { what: counted(count, 'real install'), latest }]))
+    if (web.views || web.clicks) {
+      const site = seen.get('website')
+      seen.set('website', {
+        what: [site?.what, counted(web.views, 'page view'), counted(web.clicks, 'store click')].filter(Boolean).join(', '),
+        latest: new Date(Math.max(...[site?.latest, web.latest_view, web.latest_click].map((time) => time?.getTime() ?? 0))),
+      })
+    }
+    const missing = [...seen].filter(([name, { latest }]) => !isListed(name, latest)).map(([name]) => name)
     const canBeSeen = isIos ? ['apple_ads', 'website'] : ['google_ads', 'meta_ads', 'website']
-    const silent = running.filter((name) => canBeSeen.includes(name) && isRunning(name) && !seen.has(name))
+    const silent = running.filter((name) => canBeSeen.includes(name) && !seen.has(name))
     const hidden = running.filter((name) => !canBeSeen.includes(name))
-    const evidence = `running_channels: ${app.running.join(', ') || 'none'}. Seen in 7 days: ${[...seen].map(([name, what]) => `${name} (${what})`).join(', ') || 'none'}.`
+    const evidence = `running_channels: ${app.running.join(', ') || 'none'}. Seen in 7 days: ${[...seen].map(([name, { what }]) => `${name} (${what})`).join(', ') || 'none'}.`
       + (hidden.length ? ` Never visible on ${isIos ? 'iOS' : 'Android'}, so keep it listed while it runs: ${hidden.join(', ')}.` : '')
     if (missing.length) {
-      return problem(`${evidence} While ${missing.join(' and ')} is not listed, installs from there that cannot be recognised may count as organic.`,
-        `List it with the day it began, such as "${missing[0]} from ${app.now.toISOString().slice(0, 10)}". ${editRules}`)
+      return problem(`${evidence} While ${missing.join(' and ')} is not listed for these days, installs from there that cannot be recognised may count as organic.`,
+        `List it with the day it began${entries.some(({ channel }) => missing.includes(channel)) ? ', beside the entry that ended' : ''}, such as "${missing[0]} from ${app.now.toISOString().slice(0, 10)}". ${editRules}`)
     }
     return ok(evidence, silent.length ? `Not seen: ${silent.join(', ')}. Only if you do not run it, give it the day it ended, or take it off if it never ran, because it can turn organic installs into unknown ones. ${editRules}` : null)
   }
