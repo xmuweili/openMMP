@@ -47,6 +47,8 @@ Each item gets its own answer: `stored`, `duplicate` or `rejected`. Sending a ba
 
 An install may also carry `installed_at`, `is_reinstall`, `app_version`, `os_version`, `device_model`, `tracking_status` and `environment` (`production` or `test`).
 
+For Apple Ads, an iOS install can be followed by `{ "type": "apple_ads", "install_id": "<uuid>", "token": "<AdServices token>" }`. The server asks Apple which ad it was, and again for up to a day if Apple isn't ready. The receipt can change when the answer arrives. Tokens are not kept.
+
 `sent_at` is the phone's clock at the moment of sending. If it differs from the server's by more than a minute, times are corrected and the correction is stored.
 
 `GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.
@@ -55,4 +57,4 @@ Tracking a website is covered in [web.md](web.md).
 
 ## Not there yet
 
-Attribution sources (Apple Ads, referrers, web clicks matched to installs) arrive with steps 7, 8 and 15 of the [plan](v1-plan.md#8-build-order). Until then every install is "unknown" or "organic". Advertising identifiers are not accepted, and v1 won't collect them.
+Apple Ads is the only source that can attribute an install so far. Referrers and web clicks matched to installs arrive with steps 8 and 15 of the [plan](v1-plan.md#8-build-order). Advertising identifiers are not accepted, and v1 won't collect them.

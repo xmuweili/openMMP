@@ -31,6 +31,7 @@ class OpenmmpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             // Android has no place that outlives the app.
             "markInstalled", "clearMark" -> result.success(null)
+            "appleAdsToken" -> result.success(null)
             else -> result.notImplemented()
         }
     }

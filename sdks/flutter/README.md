@@ -2,7 +2,7 @@
 
 Reports installs, sessions and events to your own openMMP server, and tells the app where an install came from. iOS 13 and Android 7 or later.
 
-**Early version.** Sources such as Apple Ads and the Play referrer are not connected yet, so every install is "unknown" or "organic" for now.
+**Early version.** Apple Ads is connected. The Play referrer and website clicks are not yet, so on Android every install is "unknown" or "organic" for now.
 
 ## Set up
 
@@ -45,13 +45,21 @@ Call both on every launch. Nothing is collected, stored or sent before `start`.
 - **People who already had the app** look like new installs after you add the SDK. The server stores when the app was first put on the phone (`installs.installed_at`) so they can be told apart.
 - **Use it from the main isolate only**, not from a background message handler.
 
+## Apple Ads
+
+Nothing to set up in the app, and no tracking prompt. On first launch the SDK gets a token from iOS, and the server asks Apple which campaign, ad group and keyword led to the install. That usually takes seconds and can take hours, so `getAttribution()` may say "unknown" first.
+
+- **Add `apple_ads` to `running_channels`** in your rules while you run Apple Ads. Otherwise an install Apple hasn't answered for could be called organic.
+- **Don't target ad groups by age or gender** if you want to measure them. Apple reports none of their installs.
+- Names of campaigns and keywords are not fetched yet, only their IDs.
+
 ## What it collects
 
-A random install ID, app version, system version, device model, when the app was installed and first opened, the tracking permission status on iOS, your user ID, and the events you send. It never asks for tracking permission and reads no advertising identifier. The server sees the caller's IP address but doesn't store it.
+A random install ID, app version, system version, device model, when the app was installed and first opened, the tracking permission status on iOS, your user ID, the events you send, and on iOS a token that tells the server which Apple Ads campaign led to the install. It never asks for tracking permission and reads no advertising identifier. The server sees the caller's IP address but doesn't store it.
 
 On iOS a Keychain entry notes that the app was installed before, so that a reinstall is recognised. It holds no identifier and `deleteMyData` removes it. Files are left out of backups, so two phones never share an install ID.
 
-**Apple privacy label:** the bundled privacy manifest declares User ID and Product Interaction, linked to the user, for analytics, not for tracking. Add whatever your own events contain. Whether the random install ID also counts as a Device ID is [still being decided](https://github.com/xmuweili/openMMP/issues/13).
+**Apple privacy label:** the bundled privacy manifest declares User ID, Product Interaction and Advertising Data (the Apple Ads campaign), linked to the user, for analytics, not for tracking. Add whatever your own events contain. Whether the random install ID also counts as a Device ID is [still being decided](https://github.com/xmuweili/openMMP/issues/13).
 
 ## Develop
 

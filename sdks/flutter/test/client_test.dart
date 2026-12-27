@@ -13,6 +13,7 @@ class FakeDevice implements Device {
   final String directory;
   bool? mark = false;
   bool broken = false;
+  Future<String?> Function() token = () async => null;
 
   @override
   Future<DeviceInfo> describe() async {
@@ -24,6 +25,8 @@ class FakeDevice implements Device {
   Future<void> markInstalled() async => mark = true;
   @override
   Future<void> clearMark() async => mark = false;
+  @override
+  Future<String?> appleAdsToken() => token();
 }
 
 /// Behaves like the server: answers per item and remembers what it stored.
@@ -275,6 +278,45 @@ void main() {
     expect(server.names, isNot(contains('e0')));
     expect(server.items.length, lessThanOrEqualTo(Store.maxItems + 1));
     expect(server.batches.every((batch) => batch.length <= 100), isTrue);
+  });
+
+  test('the Apple Ads token follows the install, once, and is fetched when it can be sent', () async {
+    var asked = 0;
+    device.token = () async => 'token${++asked}';
+    server.intercept = offline;
+    await launch();
+    await settle();
+    server.intercept = (_, __) => null;
+    await until(() => server.names.length == 3);
+    expect(server.names, ['install', 'apple_ads', 'session_start']);
+    expect(server.items[1]['token'], 'token$asked', reason: 'a token from before the connection returned may have expired');
+    expect(server.items[1]['install_id'], server.items[0]['install_id']);
+    final before = asked;
+    now = now.add(const Duration(hours: 1));
+    await launch();
+    await until(() => server.names.length == 4);
+    expect(asked, before);
+  });
+
+  test('a phone that cannot give an Apple Ads token still sends the install, and is asked again', () async {
+    device.token = () async => throw StateError('network');
+    final client = await launch();
+    await until(() => server.names.length == 2);
+    expect(server.names, ['install', 'session_start']);
+    device.token = () async => 'later';
+    client.resumed();
+    await until(() => server.names.contains('apple_ads'));
+  });
+
+  test('no Apple Ads token leaves the phone after consent is refused', () async {
+    device.token = () async => throw StateError('network');
+    final client = await launch();
+    await until(() => server.names.length == 2);
+    device.token = () async => 'token';
+    await client.setConsent(analytics: false);
+    client.resumed();
+    await settle();
+    expect(server.names, isNot(contains('apple_ads')));
   });
 
   test('the same user is linked once', () async {

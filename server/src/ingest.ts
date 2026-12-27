@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import { z } from 'zod'
+import { APPLE_ADS_ATTEMPTS } from './apple-ads.ts'
 import { withApp, type Client } from './db.ts'
 import { enqueue } from './jobs.ts'
 
@@ -37,7 +38,12 @@ const userItem = z.object({
   user_id: text(256),
   linked_at: time,
 })
-const item = z.discriminatedUnion('type', [installItem, eventItem, userItem])
+const appleAdsItem = z.object({
+  type: z.literal('apple_ads'),
+  install_id: uuid,
+  token: z.string().max(4096).regex(/^[A-Za-z0-9+/=]+$/, 'not an AdServices token'),
+})
+const item = z.discriminatedUnion('type', [installItem, eventItem, userItem, appleAdsItem])
 type Item = z.infer<typeof item>
 
 /** Items are checked one by one later, so a bad one does not sink the batch. */
@@ -124,6 +130,19 @@ async function store(
        values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing`,
       [appId, data.event_id, data.install_id, data.name, occurred.at, occurred.offset, JSON.stringify(data.properties)])
     return { status: rowCount ? 'stored' : 'duplicate' }
+  }
+
+  if (data.type === 'apple_ads') {
+    const ios = await db.query(`select from mmp.apps where platform = 'ios'`)
+    if (!ios.rowCount) return { status: 'rejected', error: 'type: apple_ads is for iOS apps' }
+    const { rowCount } = await db.query(
+      `select from mmp.signals where install_id = $1 and source = 'apple_adservices' and status <> 'error'
+       union all select from mmp.jobs where app_id = $2 and kind = 'apple_ads' and status = 'queued' and payload->>'install_id' = $1::text`,
+      [data.install_id, appId])
+    if (rowCount) return { status: 'duplicate' }
+    // The token lives only in the job, which is deleted once Apple has answered.
+    await enqueue(db, appId, 'apple_ads', { install_id: data.install_id, token: data.token }, APPLE_ADS_ATTEMPTS)
+    return { status: 'stored' }
   }
 
   const { rowCount } = await db.query(

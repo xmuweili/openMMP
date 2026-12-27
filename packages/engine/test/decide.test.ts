@@ -37,6 +37,8 @@ describe('one signal', () => {
     ['undated Apple Ads click, window as long as Apple\'s', { source: 'apple_adservices', engaged_at: null }, 'accepted', /no date/],
     ['undated Apple Ads click, shorter window', { source: 'apple_adservices', engaged_at: null }, 'undetermined', /cannot be checked/,
       { windows: { ...base.windows, apple_ads_click: 7 * DAY } }],
+    ['undated Apple Ads pre-order', { source: 'apple_adservices', engaged_at: null, method: 'preorder' }, 'undetermined', /cannot be checked/],
+    ['Apple Ads says no', { source: 'apple_adservices', status: 'no_match' }, 'no_match', /age or gender/],
     ['undated click from a source with no limit', { engaged_at: null }, 'undetermined', /cannot be checked/],
     ['click a little after install is clock drift', { engaged_at: ago(-10 * MINUTE) }, 'accepted', /0 minutes before/],
     ['click well after install', { engaged_at: ago(-11 * MINUTE) }, 'rejected', /11 minutes after install/],

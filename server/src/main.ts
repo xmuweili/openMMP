@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
+import { appleAdsJob } from './apple-ads.ts'
 import { appleFromEnv, appleImportJob, queueAppleImports } from './apple-schedule.ts'
 import { createApi } from './api.ts'
 import { createPool } from './db.ts'
@@ -22,6 +23,7 @@ const api = createApi(pool, {
 })
 const worker = new Worker(pool, {
   decide: (job) => decideInstall(pool, job.app_id, String(job.payload.install_id)),
+  apple_ads: appleAdsJob(pool),
   ...(apple && { apple_reports: appleImportJob(pool, apple) }),
 })
 worker.start()
