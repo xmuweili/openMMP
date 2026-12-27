@@ -15,13 +15,13 @@ key=$(echo "$out" | sed -n 's/^SDK key: *//p')
 id=11111111-1111-4111-8111-111111111111
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 curl -fsS http://localhost/v1/batch -H "Authorization: Bearer $key" \
-  -d "{\"sent_at\":\"$now\",\"items\":[{\"type\":\"install\",\"install_id\":\"$id\",\"first_open_at\":\"$now\"}]}" | grep -q stored
+  -d "{\"sent_at\":\"$now\",\"items\":[{\"type\":\"install\",\"install_id\":\"$id\",\"first_open_at\":\"$now\"},{\"type\":\"event\",\"event_id\":\"$id\",\"install_id\":\"$id\",\"name\":\"session_start\",\"occurred_at\":\"$now\"}]}" | grep -q stored
 curl -fsS http://localhost/openmmp.js | grep -q openmmp
 compose restart server
 compose up -d --wait
 for _ in $(seq 20); do
   receipt=$(curl -fsS "http://localhost/v1/installs/$id/attribution" -H "Authorization: Bearer $key" || true)
-  case $receipt in *'"decided"'*) echo "smoke test passed: $receipt"; exit 0 ;; esac
+  case $receipt in *'"decided"'*) compose exec -T server npm run -s doctor -w @openmmp/server; echo "smoke test passed: $receipt"; exit 0 ;; esac
   sleep 1
 done
 echo "no receipt: $receipt"; exit 1

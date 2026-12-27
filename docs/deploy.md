@@ -20,7 +20,13 @@ docker compose exec server npm run create-app -w @openmmp/server -- \
   --name "My app" --platform ios --store-id 123456789 --apple-provider 1234567
 ```
 
-The SDK key is shown once. Next: [track your website](web.md).
+The SDK key is shown once. Then see what is connected and what to do next, now and whenever something seems missing:
+
+```bash
+docker compose exec -T server npm run -s doctor -w @openmmp/server
+```
+
+More in [doctor.md](doctor.md). Next: [track your website](web.md).
 
 **Update:** `git pull && docker compose up -d --build --wait`. Database changes are applied when the server starts.
 

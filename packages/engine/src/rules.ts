@@ -14,8 +14,8 @@ export interface Rules {
   /** Which engagement types count, best first. Ties go to the most recent. */
   priority: Engagement[]
   sources: Source[]
-  /** Channels that could be sending installs. Decides organic versus unknown. */
-  running_channels: Channel[]
+  /** Channels that could be sending installs, with the days they ran if not always. Decides organic versus unknown. See readRunning. */
+  running_channels: string[]
 }
 
 export class RulesError extends Error {}
@@ -46,6 +46,33 @@ function keys(value: unknown, allowed: string[], path: string): Record<string, u
   return value as Record<string, unknown>
 }
 
+/**
+ * One entry of running_channels: "website", "meta_ads from 2026-12-27" or
+ * "meta_ads from 2026-12-27 to 2027-01-31". Days are UTC and both count. Without
+ * dates, starting a campaign would make every install before it look uncertain.
+ */
+export function readRunning(entry: unknown): { channel: Channel; from: number; to: number } {
+  const [, channel, from, to] = (typeof entry === 'string' && /^(\w+)(?: from (\S+))?(?: to (\S+))?$/.exec(entry)) || []
+  if (!CHANNELS.includes(channel as Channel)) {
+    throw new RulesError(`running_channels has ${JSON.stringify(entry)}; allowed: ${CHANNELS.join(', ')}, each with "from 2026-12-27" and "to 2027-01-31" if it did not always run`)
+  }
+  const day = (text: string) => {
+    const time = Date.parse(`${text}T00:00:00Z`)
+    if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== text) throw new RulesError(`running_channels has ${JSON.stringify(entry)}, and ${text} is not a day such as 2026-12-27`)
+    return time
+  }
+  const days = { from: from ? day(from) : -Infinity, to: to ? day(to) + UNITS.d : Infinity }
+  if (days.from >= days.to) throw new RulesError(`running_channels has ${JSON.stringify(entry)}, which ends before it begins`)
+  return { channel: channel as Channel, ...days }
+}
+
+function running(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new RulesError('running_channels must be a list')
+  value.forEach(readRunning)
+  if (new Set(value).size !== value.length) throw new RulesError('running_channels lists something twice')
+  return value
+}
+
 /** Reads openmmp.yaml. Strict on purpose: a typo must not quietly change results. */
 export function parseRules(yaml: string): Rules {
   let document: unknown
@@ -67,6 +94,23 @@ export function parseRules(yaml: string): Rules {
     },
     priority,
     sources: list(root.sources, SOURCES, 'sources'),
-    running_channels: list(root.running_channels, CHANNELS, 'running_channels'),
+    running_channels: running(root.running_channels),
   }
+}
+
+/** Writes rules as openmmp.yaml. parseRules reads back exactly the same. */
+export function formatRules({ windows, priority, sources, running_channels }: Rules): string {
+  const span = (ms: number) => {
+    const unit = (['d', 'h', 'm'] as const).find((one) => ms % UNITS[one] === 0)!
+    return `${ms / UNITS[unit]}${unit}`
+  }
+  return `version: 1
+windows:
+  click: ${span(windows.click)}
+  view: ${span(windows.view)}
+  apple_ads_click: ${span(windows.apple_ads_click)}
+priority: [${priority.join(', ')}]
+sources: [${sources.join(', ')}]
+running_channels: [${running_channels.join(', ')}]
+`
 }

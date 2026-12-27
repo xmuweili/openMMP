@@ -80,10 +80,10 @@ windows:
   apple_ads_click: 30d
 priority: [click, view]      # then most recent
 sources: [apple_adservices, meta_referrer, play_referrer, google_ads_api, web_click]
-running_channels: [apple_ads, website]   # decides organic versus unknown
+running_channels: [website, apple_ads from 2026-12-27]   # decides organic versus unknown
 ```
 
-`openmmp replay --rules new.yaml --since 90d` recomputes history beside the live results and prints what would move. Nothing changes until it is activated. This works because raw signals are append-only and decisions are derived from them.
+`npm run rules -- --app <id> --preview < openmmp.yaml` recomputes history beside the live results and prints what would move. Nothing changes until `--activate`. See [rules.md](rules.md). This works because raw signals are append-only and decisions are derived from them.
 
 ### Reconcile
 
@@ -91,7 +91,7 @@ For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the 
 
 ### Doctor
 
-`openmmp doctor` checks an integration and prints evidence for each step: key accepted, install received, event received, user linked, RevenueCat webhook joined, Apple endpoint answering on the right path, test postback verified. A coding agent runs it until it passes. "Installed" means doctor is green, not that the code compiled.
+[Doctor](doctor.md) checks an integration and prints evidence for each step: key accepted, install received, event received, user linked, purchases joined, ad networks and website seen, reports imported. A coding agent runs it until it passes. "Installed" means doctor is green, not that the code compiled.
 
 ### Open query over MCP
 
@@ -106,7 +106,7 @@ For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the 
 | `run_doctor` | Integration status with evidence | No |
 | `propose_change` | Files a rule change with its preview | Proposal only |
 
-`report`, `explain_install`, `query` and `describe_schema` came with step 11. The others come with their own steps (10, 12 and 13).
+`report`, `explain_install`, `query` and `describe_schema` came with step 11, `run_doctor` with step 10, `replay_preview` with step 12. `reconcile` comes with step 13.
 
 Approval happens in the CLI or by merging the config change, never through MCP, so an agent cannot approve its own proposal. Event properties and campaign names come from outside and are returned as data, marked untrusted, because they can carry instructions aimed at an agent.
 
@@ -260,9 +260,8 @@ Postbacks are anonymous. They are reported next to per-install results and never
 Tables: [server/migrations](../server/migrations/).
 
 ```
-server/            ingest, jobs, MCP
+server/            ingest, jobs, MCP, and the commands: doctor, report, rules
 packages/engine/   decision function
-packages/cli/      doctor, replay, reconcile
 packages/web/      website script
 sdks/flutter/      Dart, Swift, Kotlin
 skills/            agent skill for installing and checking
@@ -351,7 +350,7 @@ Rules for the test:
 - **No age or gender targeting in Apple Ads.** Apple answers `attribution: false` for those campaigns, which would look like a bug.
 - **Two Apple Ads campaigns, brand and non-brand.** People searching the app's name would often have installed anyway, so the two must not be averaged.
 - **One network at a time for the first few days,** so a fault has one possible cause.
-- **Update `running_channels` the day a campaign starts.** It decides organic versus unknown.
+- **Update `running_channels` the day a campaign starts.** Give it [its first day](rules.md#when-a-campaign-starts-or-ends). It decides organic versus unknown.
 
 A network that misses its install count is marked unproven. It is not counted as passed.
 

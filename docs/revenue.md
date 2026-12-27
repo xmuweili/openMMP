@@ -13,7 +13,7 @@ RevenueCat tells openMMP about every trial, purchase, renewal and refund, and op
 2. In RevenueCat, open Integrations, Webhooks, and add one:
    - **URL:** `https://YOUR-SERVER/v1/webhooks/revenuecat/<app id>`
    - **Authorization header:** the key from step 1
-   - **Events:** all. If your iOS and Android apps share a RevenueCat project, add one webhook for each openMMP app. Purchases from the other platform's store are skipped, but web purchases would be counted in both, so limit those to one webhook.
+   - **Events:** all, for production and sandbox. If your iOS and Android apps share a RevenueCat project, add one webhook for each openMMP app. Purchases from the other platform's store are skipped, but web purchases would be counted in both, so limit those to one webhook.
 3. Send a test event. RevenueCat should show status 200.
 4. In the app, use **the same user ID** in both places, as soon as you know it:
 
@@ -23,6 +23,8 @@ RevenueCat tells openMMP about every trial, purchase, renewal and refund, and op
    ```
 
 If your app has no sign-in, pass RevenueCat's own ID instead: `OpenMMP.setUserId(await Purchases.appUserID)`.
+
+Then run [doctor](doctor.md): `revenuecat` should say that a purchase is linked. A sandbox purchase in a debug build is enough.
 
 ## Read it
 

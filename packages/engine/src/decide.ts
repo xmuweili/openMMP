@@ -1,4 +1,4 @@
-import type { Channel, Engagement, Rules, Source } from './rules.ts'
+import { readRunning, type Channel, type Engagement, type Rules, type Source } from './rules.ts'
 
 export interface Install {
   platform: 'ios' | 'android'
@@ -166,7 +166,13 @@ export function decide(install: Install, signals: readonly Signal[], rules: Rule
     }
   }
 
-  const unanswered = rules.running_channels.flatMap((channel) => {
+  // An ad seen on the last day can still bring an install until its window has passed.
+  const opened = install.first_open_at.getTime()
+  const { click, view, apple_ads_click } = rules.windows
+  const lingers = (channel: Channel) => Math.max(channel === 'apple_ads' ? apple_ads_click : click, view)
+  const running = new Set(rules.running_channels.map(readRunning)
+    .filter(({ channel, from, to }) => opened >= from && opened < to + lingers(channel)).map(({ channel }) => channel))
+  const unanswered = [...running].flatMap((channel) => {
     const reason = whyUnanswered(channel, install, judged, rules)
     return reason ? [{ channel, reason }] : []
   })
