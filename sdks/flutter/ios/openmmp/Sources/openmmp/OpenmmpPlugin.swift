@@ -1,3 +1,4 @@
+import AdServices
 import AppTrackingTransparency
 import Flutter
 import Security
@@ -17,6 +18,8 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
       } catch {
         result(FlutterError(code: "describe", message: error.localizedDescription, details: nil))
       }
+    case "appleAdsToken":
+      appleAdsToken(result)
     case "markInstalled":
       Mark.set()
       result(nil)
@@ -49,6 +52,24 @@ public class OpenmmpPlugin: NSObject, FlutterPlugin {
       "isTest": isTest(),
       "wasInstalledBefore": Mark.exists(),
     ]
+  }
+
+  /// Only Apple can read the token. Needs no tracking permission. Answers nil
+  /// where there will never be one, and an error where asking again may help.
+  private func appleAdsToken(_ result: @escaping FlutterResult) {
+    guard #available(iOS 14.3, *) else { return result(nil) }
+    // The system may need a moment, so not on the main thread.
+    DispatchQueue.global(qos: .utility).async {
+      let answer: Any?
+      do {
+        answer = try AAAttribution.attributionToken()
+      } catch let error as AAAttributionError where error.code == .platformNotSupported {
+        answer = nil
+      } catch {
+        answer = FlutterError(code: "appleAdsToken", message: error.localizedDescription, details: nil)
+      }
+      DispatchQueue.main.async { result(answer) }
+    }
   }
 
   /// The system makes this folder when the app is installed, and updates keep it.

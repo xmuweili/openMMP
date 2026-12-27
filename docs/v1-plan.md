@@ -165,8 +165,8 @@ Read: parts of Adjust's iOS and Android SDKs, the AppsFlyer Flutter plugin and O
 | AppsFlyer separates `init` from `start`, so consent can come first | Same |
 | Adjust queues every request on disk and sends in order | Same. An install is never lost to a bad connection |
 | Adjust retries with randomised exponential backoff, up to 24 hours | Same shape |
-| Adjust can wait for the tracking prompt before its first send | Same, with a time limit |
-| Adjust re-checks AdServices when tracking permission changes | Same |
+| Adjust can wait for the tracking prompt before its first send | No need: nothing in v1 depends on the answer |
+| Adjust re-checks AdServices when tracking permission changes | No: Apple no longer documents any difference |
 | Adjust reads Meta's own referrer from Facebook, Instagram and Facebook Lite, as well as Google Play's | Both. Meta's also covers view-through and later-session clicks, which Google Play's does not |
 | Adjust reads Huawei, Samsung, Xiaomi and Vivo store referrers | Not in v1 |
 | SDKs offer email, phone, name, IMEI and Android ID setters | Never collected |
@@ -189,7 +189,7 @@ final a = await OpenMMP.getAttribution();
 await OpenMMP.deleteMyData();
 ```
 
-Still to come, with the steps that need them: waiting for the tracking prompt and consent for ads (7), and `updateAppleConversion` (5).
+Still to come, with the steps that need them: `updateAppleConversion` (5) and consent for sending data to ad platforms (18).
 
 Rules the SDK keeps:
 
@@ -209,7 +209,7 @@ Native code is Swift and Kotlin under a thin Dart layer, so standalone SDKs can 
 
 | Source | Flow | Details that bite |
 |---|---|---|
-| Apple Ads | SDK gets a token, server posts it to Apple | Token lasts 24 hours. 404 can mean "too soon": retry three times, five seconds apart. Clicks up to 30 days, views within 24 hours. No click date unless the user allowed tracking, so an undated match counts only if our window is at least as long as Apple's |
+| Apple Ads | SDK gets a token, server posts it to Apple | Token lasts 24 hours. 404 can mean "too soon", so the server asks again, for up to a day. Clicks up to 30 days, views within 24 hours. An undated match counts only if our window is at least as long as Apple's. Phones in developer mode get a made-up match, which is ignored. Ad groups that target by age or gender are always answered "no" |
 | Google Play referrer | SDK reads it once on first launch | Available for 90 days. Holds `gclid` and `utm_*` |
 | Meta referrer | SDK reads Meta's providers; server decrypts | AES-256-GCM with the app's key. `is_ct` 1 is a click, 0 a view. The key never ships in the app |
 | Website and links | Click ID from the web script | Per install on Android; on iOS see section 4 |

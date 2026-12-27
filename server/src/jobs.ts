@@ -14,8 +14,11 @@ export interface Job {
 export type Handler = (job: Job) => Promise<void>
 
 /** Adds a job in the caller's transaction, so it exists only if their write does. */
-export async function enqueue(db: Client, appId: string, kind: string, payload: Record<string, unknown>): Promise<void> {
-  await db.query('insert into mmp.jobs (app_id, kind, payload) values ($1, $2, $3)', [appId, kind, JSON.stringify(payload)])
+export async function enqueue(
+  db: Client, appId: string, kind: string, payload: Record<string, unknown>, maxAttempts = 10,
+): Promise<void> {
+  await db.query('insert into mmp.jobs (app_id, kind, payload, max_attempts) values ($1, $2, $3, $4)',
+    [appId, kind, JSON.stringify(payload), maxAttempts])
 }
 
 /** 10s, 20s, 40s... up to 6 hours, with up to a quarter taken off so failures spread out. */

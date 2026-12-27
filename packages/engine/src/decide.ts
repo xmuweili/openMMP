@@ -95,13 +95,18 @@ function judge(signal: Signal, install: Install, rules: Rules): { verdict: Verdi
   const { engagement, source, status } = signal
   if (!rules.sources.includes(source)) return { verdict: 'rejected', reason: `${source} is not in the rules' sources` }
   if (status === 'error') return { verdict: 'no_answer', reason: 'the source did not answer' }
-  if (status === 'no_match') return { verdict: 'no_match', reason: 'the source says this install is not from it' }
+  if (status === 'no_match') {
+    // Apple's own caveat. Worth repeating, because otherwise it looks like a certain no.
+    const caveat = source === 'apple_adservices' ? ', or its ad group targets by age or gender, which Apple does not report' : ''
+    return { verdict: 'no_match', reason: `the source says this install is not from it${caveat}` }
+  }
   if (!engagement) return { verdict: 'undetermined', reason: 'the source does not say whether this was a click or a view' }
   if (!rules.priority.includes(engagement)) return { verdict: 'rejected', reason: `the rules do not count a ${engagement}` }
 
   const window = windowFor(signal, engagement, rules)
   if (!signal.engaged_at) {
-    const limit = SOURCE_LIMITS[source]?.[engagement]
+    // For pre-orders Apple looks back up to 90 days, so its usual limit says nothing.
+    const limit = signal.method === 'preorder' ? undefined : SOURCE_LIMITS[source]?.[engagement]
     if (limit !== undefined && limit <= window) {
       return { verdict: 'accepted', reason: `${engagement} with no date; the source only reports the last ${span(limit)}, window is ${span(window)}` }
     }

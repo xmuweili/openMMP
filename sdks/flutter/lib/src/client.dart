@@ -13,6 +13,7 @@ import 'transport.dart';
 /// State on disk (all optional):
 ///   install_id       set when the install is recorded
 ///   install          the install itself, until the server has it
+///   ask_apple        true until the server has a token for Apple Ads
 ///   user_id          last one linked
 ///   last_active      end of the last known activity, for sessions
 ///   analytics        consent, once someone has chosen
@@ -124,6 +125,7 @@ class Client {
     if (_installId == null) {
       final id = _uuid();
       state['install_id'] = id;
+      state['ask_apple'] = true;
       state['install'] = {
         'type': 'install',
         'install_id': id,
@@ -264,18 +266,22 @@ class Client {
     _timer?.cancel();
     await _loaded.future;
     var limit = _maxBatch;
+    final token = await _appleAdsToken();
     while (true) {
       final Reply reply;
       final deletions = _deletions;
       final install = _store.state['install'];
       final batch = <String>[];
+      final apple = token == null || _store.state['ask_apple'] != true
+          ? null
+          : _encode({'type': 'apple_ads', 'token': token});
       try {
         if (deletions.isNotEmpty) {
           reply = await transport('DELETE', Uri.parse('$_base/v1/installs/${deletions.first}'), sdkKey: sdkKey);
         } else {
           if (!_allowed) return;
           var bytes = 0;
-          for (final item in [if (install != null) jsonEncode(install), ..._store.items]) {
+          for (final item in [if (install != null) jsonEncode(install), if (apple != null) apple, ..._store.items]) {
             bytes += utf8.encode(item).length + 1;
             if (batch.length == limit || (batch.isNotEmpty && bytes > _maxBatchBytes)) break;
             batch.add(item);
@@ -312,8 +318,31 @@ class Client {
           _store.state.remove('install');
           await _store.saveState();
         }
+        if (batch.contains(apple)) {
+          _store.state.remove('ask_apple');
+          await _store.saveState();
+        }
         await _store.remove(batch.toSet());
       });
+    }
+  }
+
+  /// Asked for at the moment of sending, because a token expires after a day
+  /// and the phone may be offline for longer.
+  Future<String?> _appleAdsToken() async {
+    if (!_allowed || _store.state['ask_apple'] != true) return null;
+    try {
+      final token = await device.appleAdsToken().timeout(const Duration(seconds: 10));
+      if (token == null) {
+        await _locked(() async {
+          _store.state.remove('ask_apple');
+          await _store.saveState();
+        });
+      }
+      return token;
+    } catch (error) {
+      log('no Apple Ads token yet: $error'); // the next send asks again
+      return null;
     }
   }
 

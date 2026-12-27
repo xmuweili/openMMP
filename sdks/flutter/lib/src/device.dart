@@ -32,6 +32,10 @@ abstract interface class Device {
   /// Leaves a mark that outlives the app, where the system has such a place.
   Future<void> markInstalled();
   Future<void> clearMark();
+
+  /// Apple's proof of which ad led here, readable by Apple only. Null where
+  /// there is none; throws when asking again later may help.
+  Future<String?> appleAdsToken();
 }
 
 class ChannelDevice implements Device {
@@ -58,4 +62,6 @@ class ChannelDevice implements Device {
   Future<void> markInstalled() => _channel.invokeMethod('markInstalled');
   @override
   Future<void> clearMark() => _channel.invokeMethod('clearMark');
+  @override
+  Future<String?> appleAdsToken() => _channel.invokeMethod<String>('appleAdsToken');
 }
