@@ -34,12 +34,17 @@ docker compose exec -T postgres pg_dump -U openmmp -Fc openmmp > openmmp-$(date 
 
 ## On a container host with managed Postgres
 
-Build the [Dockerfile](../Dockerfile) and set `DATABASE_URL`. The settings are in [development.md](development.md#settings). Four things to get right:
+Build the [Dockerfile](../Dockerfile) and set `DATABASE_URL`. The settings are in [development.md](development.md#settings). Five things to get right:
 
 - **Keep one instance running, with its CPU on between requests.** The server also works through a job queue. A host that stops idle containers stops that too.
 - **The database login must be allowed to create roles.** They keep apps apart from each other.
 - **Set `CLIENT_IP_HEADER`** to the header your host puts the caller's address in. Without it all visitors share one rate limit.
 - **Use `/healthz`** as the health check.
+- **For [AI assistants](assistant.md),** `DATABASE_URL` must lead straight to Postgres, not through a pooler such as PgBouncer, because their SQL runs as a login of its own. Give openMMP a database of its own too.
+
+  Two protections against a careless or hostile query come with the setup for one machine and have to be added elsewhere. Limit the memory and temporary disk space of a connection if your host lets you (`temp_file_limit`). And if the login in `DATABASE_URL` is not a superuser, have an admin run the last block of [0007_mcp.sql](../server/migrations/0007_mcp.sql) in openMMP's database: it takes away functions that could block every app at once. The same admin can run `grant set on parameter log_min_messages to <login>`, so that a failed query cannot write huge values to the database's log.
+
+  A few kinds of query ignore every time limit. The server lets at most two of them pile up and then refuses more SQL. If assistants keep hearing that earlier queries are still running, restart Postgres.
 
 ## Apple's numbers
 

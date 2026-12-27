@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { originValidationResponse } from '@modelcontextprotocol/server'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type pg from 'pg'
@@ -7,6 +8,7 @@ import type { ZodError } from 'zod'
 import { hashKey } from './apps.ts'
 import { withApp, withoutApp } from './db.ts'
 import { envelope, ingest, uuid } from './ingest.ts'
+import { createMcp } from './mcp.ts'
 import { RateLimit } from './rate-limit.ts'
 import { isRevenueCat, storeRevenue, webhook } from './revenuecat.ts'
 import { followLink, isBot, storeWeb, webMessage } from './web.ts'
@@ -74,6 +76,23 @@ export function createApi(pool: pg.Pool, { clientIp, country, requestsPerMinute 
     if (!appId) return c.json({ error: 'unknown SDK key' }, 401)
     const refused = await storeWeb(pool, appId, message.data)
     return refused ? c.json({ error: refused }, 400) : c.body(null, 204)
+  })
+
+  const mcp = createMcp(pool)
+  api.all('/mcp', async (c) => {
+    // Assistants are not web pages, so a request from one is refused and no CORS headers are sent.
+    const refused = originValidationResponse(c.req.raw, [])
+    if (refused) return refused
+    const key = /^Bearer (omr_[\w-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1]
+    const appId = key && await withoutApp(pool, async (db) =>
+      (await db.query<{ app_id: string | null }>('select mmp.app_for_mcp_key($1) as app_id', [hashKey(key)])).rows[0]?.app_id)
+    // Per app once the key is right: hosted assistants all call from a few addresses.
+    if (!limit.allow(appId || clientIp(c))) return tooMany(c)
+    if (!appId) {
+      c.header('WWW-Authenticate', 'Bearer')
+      return c.json({ error: 'unknown MCP key; see docs/assistant.md' }, 401)
+    }
+    return mcp.fetch(c.req.raw, { authInfo: { token: '', clientId: appId, scopes: [] } })
   })
 
   // Not limited once the key is right: every customer's event comes from the same few addresses.

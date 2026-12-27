@@ -5,16 +5,19 @@
   "type": "module",
   "dependencies": {
     "@hono/node-server": "^2.1.13",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@openmmp/engine": "*",
+    "@openmmp/web": "*",
     "hono": "^5.0.3",
     "pg": "^8.23.1",
-    "zod": "^4.6.7",
-    "@openmmp/engine": "*",
-    "@openmmp/web": "*"
+    "pg-connection-string": "^2.14.1",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "start": "node src/main.ts",
     "create-app": "node src/create-app.ts",
     "set-secret": "node src/set-secret.ts",
-    "apple-reports": "node src/apple-reports.ts"
+    "apple-reports": "node src/apple-reports.ts",
+    "report": "node src/report.ts"
   }
 }

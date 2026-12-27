@@ -1,5 +1,6 @@
 // echo "$KEY" | npm run set-secret -w @openmmp/server -- --app <app id> --name meta-key
 // npm run set-secret -w @openmmp/server -- --app <app id> --name revenuecat
+// npm run set-secret -w @openmmp/server -- --app <app id> --name mcp
 import { randomBytes } from 'node:crypto'
 import { text } from 'node:stream/consumers'
 import { parseArgs } from 'node:util'
@@ -9,11 +10,11 @@ import { createPool } from './db.ts'
 const { values } = parseArgs({ options: { app: { type: 'string' }, name: { type: 'string' } } })
 const url = process.env.DATABASE_URL
 if (!url) throw new Error('set DATABASE_URL')
-if (!values.app || !['meta-key', 'revenuecat'].includes(values.name ?? '')) {
-  throw new Error('usage: --app <app id> --name meta-key (value on standard input) | revenuecat (makes a new one)')
+if (!values.app || !['meta-key', 'revenuecat', 'mcp'].includes(values.name ?? '')) {
+  throw new Error('usage: --app <app id> --name meta-key (value on standard input) | revenuecat | mcp (these make a new one)')
 }
 
-async function save(column: 'meta_key' | 'revenuecat_key_hash', value: string) {
+async function save(column: 'meta_key' | 'revenuecat_key_hash' | 'mcp_key_hash', value: string) {
   const pool = createPool(url!)
   try {
     const { rowCount } = await pool.query(`update mmp.apps set ${column} = $2 where app_id::text = $1`, [values.app, value])
@@ -31,7 +32,9 @@ if (values.name === 'meta-key') {
   await save('meta_key', key)
   console.log('Saved.')
 } else {
-  const key = `omw_${randomBytes(32).toString('base64url')}`
-  await save('revenuecat_key_hash', hashKey(key))
-  console.log(`Authorization: ${key}\nIt is not stored and will not be shown again. Any earlier one has stopped working.`)
+  // RevenueCat sends the bare key; assistants add "Bearer".
+  const isMcp = values.name === 'mcp'
+  const key = `${isMcp ? 'omr' : 'omw'}_${randomBytes(32).toString('base64url')}`
+  await save(isMcp ? 'mcp_key_hash' : 'revenuecat_key_hash', hashKey(key))
+  console.log(`Authorization: ${isMcp ? 'Bearer ' : ''}${key}\nIt is not stored and will not be shown again. Any earlier one has stopped working.`)
 }

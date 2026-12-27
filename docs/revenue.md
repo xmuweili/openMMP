@@ -29,11 +29,13 @@ If your app has no sign-in, pass RevenueCat's own ID instead: `OpenMMP.setUserId
 The view `mmp.revenue` has one row per event:
 
 ```sql
-select a.network, a.campaign_id, sum(r.amount_usd) as usd
-from mmp.revenue r left join mmp.attributions a using (app_id, install_id)
+select s.kind, s.network, s.campaign_id, sum(r.amount_usd) as usd
+from mmp.revenue r left join mmp.install_sources s using (app_id, install_id)
 where r.environment = 'production'
-group by 1, 2 order by usd desc nulls last;
+group by 1, 2, 3 order by usd desc nulls last;
 ```
+
+Join `mmp.install_sources`, not `mmp.attributions`: after you change the rules an install has a decision for each version of them, and its money would count twice. [The report](report.md) does all of this for you.
 
 | `kind` | `amount_usd` |
 |---|---|
@@ -45,7 +47,7 @@ group by 1, 2 order by usd desc nulls last;
 
 - **An empty amount on a purchase** means RevenueCat did not know the price. It is not zero.
 - **An empty `install_id`** means the money is real but nothing links it to an install. Usually `setUserId` was not called, got a different ID, or the customer came before the SDK.
-- **A user with several installs** counts for the first one. A new phone did not bring the customer.
+- **A user with several installs** counts for the first one. A new phone did not bring the customer. Real purchases go to a real install before a test one.
 - **Sandbox purchases** have `environment` `test`.
 - **History is not imported.** RevenueCat only sends what happens after the webhook exists.
 
