@@ -3,6 +3,7 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
+    command: postgres -c temp_file_limit=1GB # one careless query must not fill the disk
     environment:
       POSTGRES_USER: openmmp
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}

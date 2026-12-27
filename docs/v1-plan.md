@@ -106,6 +106,8 @@ For a period and campaign, put openMMP, the ad platform, Apple's postbacks, the 
 | `run_doctor` | Integration status with evidence | No |
 | `propose_change` | Files a rule change with its preview | Proposal only |
 
+`report`, `explain_install`, `query` and `describe_schema` came with step 11. The others come with their own steps (10, 12 and 13).
+
 Approval happens in the CLI or by merging the config change, never through MCP, so an agent cannot approve its own proposal. Event properties and campaign names come from outside and are returned as data, marked untrusted, because they can carry instructions aimed at an agent.
 
 Ships with one prompt, **weekly brief**: what changed, what to scale, hold or stop, how strong the evidence is, and whether last week's advice worked. AppsFlyer reports a weekly performance report is the most common agent its customers set up, so this is the proven habit to start from.
@@ -279,7 +281,7 @@ site/  docs/
 | `POST /v1/apple/skadnetwork`, `/v1/apple/adattributionkit` | Edge Worker | Apple's signature |
 | `POST /v1/web` | Web script | SDK key, in the body |
 | `GET /r/{app}` | Short links | None; leads only to the app's own store page |
-| `POST /mcp` | AI clients | Per-user token in M1, OAuth in M3 |
+| `POST /mcp` | AI clients | One key per app in M1, OAuth in M3 |
 
 `/v1/batch` accepts up to 100 items, dedupes on client IDs and answers per item, so one bad event does not block the rest.
 

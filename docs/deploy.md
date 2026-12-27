@@ -34,12 +34,13 @@ docker compose exec -T postgres pg_dump -U openmmp -Fc openmmp > openmmp-$(date 
 
 ## On a container host with managed Postgres
 
-Build the [Dockerfile](../Dockerfile) and set `DATABASE_URL`. The settings are in [development.md](development.md#settings). Four things to get right:
+Build the [Dockerfile](../Dockerfile) and set `DATABASE_URL`. The settings are in [development.md](development.md#settings). Five things to get right:
 
 - **Keep one instance running, with its CPU on between requests.** The server also works through a job queue. A host that stops idle containers stops that too.
 - **The database login must be allowed to create roles.** They keep apps apart from each other.
 - **Set `CLIENT_IP_HEADER`** to the header your host puts the caller's address in. Without it all visitors share one rate limit.
 - **Use `/healthz`** as the health check.
+- **For [AI assistants](assistant.md),** `DATABASE_URL` must lead straight to Postgres, not through a pooler such as PgBouncer, because their SQL runs as a login of its own. Give openMMP a database of its own too.
 
 ## Apple's numbers
 
