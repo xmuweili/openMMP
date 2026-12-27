@@ -63,7 +63,7 @@ const IN_PERIOD = 'r.occurred_at >= $1 and r.occurred_at < $2'
 // Stores can date a purchase slightly before the first open.
 const EARLY = `r.occurred_at >= p.first_open_at - interval '1 day' and r.occurred_at < p.first_open_at + interval '${WINDOW_DAYS} days'`
 const PAID = `'purchase', 'trial_conversion', 'renewal', 'one_time_purchase'`
-const UNPRICED = `r.amount_usd is null and r.kind in (${PAID}, 'refund', 'refund_reversed')`
+export const UNPRICED = `r.amount_usd is null and r.kind in (${PAID}, 'refund', 'refund_reversed')`
 
 function mainQuery(by: ReportInput['by']): string {
   const names = Object.keys(DIMENSIONS[by]).map((name) => `, ${name}`).join('')
@@ -153,7 +153,7 @@ export function testVersions(rows: Row[]): VersionTest[] {
   })
 }
 
-const cents = (value: number) => Math.round(value * 100) / 100 + 0
+export const cents = (value: number) => Math.round(value * 100) / 100 + 0
 const cut = <T>(list: T[]) => ({ kept: list.slice(0, MAX_ROWS), left: Math.max(0, list.length - MAX_ROWS) })
 
 /** Apple's own counts for its latest finished week or month. Anonymous, so never added to the rows. */

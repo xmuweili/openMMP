@@ -8,5 +8,6 @@ priority: [click, view] # then most recent
 sources: [apple_adservices, meta_referrer, play_referrer, google_ads_api, web_click]
 # Everything that could be sending installs right now. If one of these can't
 # answer for an install, the install is "unknown" instead of "organic".
+# Give a campaign its days: meta_ads from 2026-12-27 to 2027-01-31.
 # Allowed: apple_ads, google_ads, meta_ads, tiktok_ads, snap_ads, website
 running_channels: [website]

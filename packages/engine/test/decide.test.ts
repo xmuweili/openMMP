@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { decide, parseRules, RulesError, type Install, type Rules, type Signal } from '../src/index.ts'
+import { decide, formatRules, parseRules, RulesError, type Install, type Rules, type Signal } from '../src/index.ts'
 
 const installedAt = new Date('2026-12-15T12:00:00Z')
 const MINUTE = 60_000
 const DAY = 86_400_000
 const ago = (ms: number) => new Date(installedAt.getTime() - ms)
+const day = (ms: number) => ago(ms).toISOString().slice(0, 10)
 
 const ios: Install = { platform: 'ios', first_open_at: installedAt }
 const android: Install = { platform: 'android', first_open_at: installedAt }
@@ -97,6 +98,12 @@ describe('organic or unknown', () => {
     ['a website visit on iOS can never be ruled out', ios, [no('web_click')], { running_channels: ['website'] }, 'unknown', ['website']],
     ['on Android the Play referrer rules it out', android, [no('play_referrer')], { running_channels: ['website'] }, 'organic', []],
     ['a source that is turned off cannot rule anything out', ios, [no('apple_adservices')], { running_channels: ['apple_ads'], sources: ['web_click'] }, 'unknown', ['apple_ads']],
+    ['a channel that starts tomorrow', ios, [], { running_channels: [`meta_ads from ${day(-DAY)}`] }, 'organic', []],
+    ['a channel that started today', ios, [], { running_channels: [`meta_ads from ${day(0)}`] }, 'unknown', ['meta_ads']],
+    ['a channel that ended within the click window', ios, [], { running_channels: [`meta_ads from 2020-01-01 to ${day(7 * DAY)}`] }, 'unknown', ['meta_ads']],
+    ['a channel that ended before it', ios, [], { running_channels: [`meta_ads to ${day(9 * DAY)}`] }, 'organic', []],
+    ['Apple Ads has a longer window', ios, [], { running_channels: [`apple_ads to ${day(29 * DAY)}`] }, 'unknown', ['apple_ads']],
+    ['two periods of one channel count once', ios, [], { running_channels: ['meta_ads', `meta_ads from ${day(0)}`] }, 'unknown', ['meta_ads']],
     ['an unverifiable match is unknown even with nothing running', ios, [signal({ engaged_at: null })], {}, 'unknown', []],
   ]
   for (const [name, install, signals, change, outcome, unanswered] of cases) {
@@ -121,6 +128,11 @@ test('the receipt names the winner and what it knows', () => {
 
 describe('rules file', () => {
   test('reads durations', () => assert.deepEqual(base.windows, { click: 7 * DAY, view: DAY, apple_ads_click: 30 * DAY }))
+  test('written rules read back the same', () => {
+    for (const text of [yaml, yaml.replace('7d', '90m').replace('1d', '36h').replace('30d', '0m').replace('[]', '[website, meta_ads from 2026-12-27 to 2027-01-31, meta_ads from 2027-03-01]')]) {
+      assert.deepEqual(parseRules(formatRules(parseRules(text))), parseRules(text))
+    }
+  })
   const bad: [string, string, string, RegExp][] = [
     ['unknown source', 'web_click]', 'web_clicks]', /sources has "web_clicks"/],
     ['unknown key', 'version: 1', 'version: 1\nextra: 1', /unknown key extra/],
@@ -129,6 +141,11 @@ describe('rules file', () => {
     ['duplicate', '[click, view]', '[click, click]', /twice/],
     ['empty priority', '[click, view]', '[]', /must not be empty/],
     ['other version', 'version: 1', 'version: 2', /version must be 1/],
+    ['unknown channel', 'channels: []', 'channels: [web]', /has "web"; allowed: apple_ads/],
+    ['a day that does not exist', 'channels: []', 'channels: [website from 2026-02-30]', /2026-02-30 is not a day/],
+    ['an end before the beginning', 'channels: []', 'channels: [website from 2026-02-02 to 2026-02-01]', /ends before it begins/],
+    ['the same entry twice', 'channels: []', 'channels: [website, website]', /twice/],
+    ['channels that are not a list', 'channels: []', 'channels: website', /must be a list/],
     ['not YAML', 'version: 1', 'version: [', /not valid YAML/],
   ]
   for (const [name, from, to, message] of bad) {

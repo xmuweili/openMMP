@@ -5,6 +5,7 @@ Connect Claude, Cursor or Codex to openMMP and ask:
 - Which page or ad brought the most revenue in the last 30 days, and how sure are we?
 - Is the new version of the pricing page better?
 - Why was this customer credited to Apple Ads?
+- What would change if clicks counted for 14 days instead of 7?
 
 The assistant can only read, and only the one app its key is for. Every number comes from openMMP, not from the assistant.
 
@@ -50,6 +51,8 @@ Never put the key in a URL: addresses end up in logs.
 |---|---|
 | `report` | Which campaign, page, version, source or network brings installs and money. The same as [the report](report.md) |
 | `explain_install` | Why one install was credited, by install ID or your user ID |
+| `run_doctor` | What is set up, what is missing and what to do next. The same as [doctor](doctor.md) |
+| `replay_preview` | What would move if the [rules](rules.md) changed. It cannot change them |
 | `query` | Anything else, with SQL the assistant writes |
 | `describe_schema` | What the tables and numbers mean |
 

@@ -16,8 +16,9 @@ export async function appleFromEnv(env: NodeJS.ProcessEnv = process.env): Promis
   return new AppleAnalytics({ keyId, issuerId, privateKey })
 }
 
-/** Queues an import for every iOS app that has none waiting. */
+/** Queues an import for every iOS app that has none waiting. Forgets ones that failed for good: a fault that is still there shows again at once. */
 export async function queueAppleImports(pool: pg.Pool): Promise<void> {
+  await pool.query(`delete from mmp.jobs where kind = 'apple_reports' and status = 'failed'`)
   await pool.query(`insert into mmp.jobs (app_id, kind)
     select app_id, 'apple_reports' from mmp.apps a where platform = 'ios'
       and not exists (select from mmp.jobs j where j.app_id = a.app_id and j.kind = 'apple_reports' and j.status = 'queued')`)

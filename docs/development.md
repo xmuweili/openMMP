@@ -15,7 +15,7 @@ npm run create-app -w @openmmp/server -- --name "My app" --platform ios --store-
 npm start -w @openmmp/server
 ```
 
-`create-app` prints the SDK key once. Rules come from [openmmp.example.yaml](../openmmp.example.yaml) unless you pass `--rules`.
+`create-app` prints the SDK key once. Rules come from [openmmp.example.yaml](../openmmp.example.yaml) unless you pass `--rules`. To change them later, see [rules.md](rules.md).
 
 ## Settings
 

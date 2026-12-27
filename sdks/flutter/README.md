@@ -26,6 +26,8 @@ await OpenMMP.init(
 await OpenMMP.start();
 ```
 
+A coding agent can do all of this with the [openmmp skill](../../skills/openmmp/SKILL.md), and [doctor](../../docs/doctor.md) shows whether it worked.
+
 Call both on every launch. Nothing is collected, stored or sent before `start`.
 
 | Call | Does |
@@ -50,7 +52,7 @@ Call both on every launch. Nothing is collected, stored or sent before `start`.
 
 Nothing to set up in the app, and no tracking prompt. On first launch the SDK gets a token from iOS, and the server asks Apple which campaign, ad group and keyword led to the install. That usually takes seconds and can take hours, so `getAttribution()` may say "unknown" first.
 
-- **Add `apple_ads` to `running_channels`** in your rules while you run Apple Ads. Otherwise an install Apple hasn't answered for could be called organic.
+- **Add `apple_ads from <the day it starts>` to `running_channels`** in your [rules](../../docs/rules.md#when-a-campaign-starts-or-ends) when you run Apple Ads. Otherwise an install Apple hasn't answered for could be called organic.
 - **Don't target ad groups by age or gender** if you want to measure them. Apple reports none of their installs.
 - Names of campaigns and keywords are not fetched yet, only their IDs.
 
