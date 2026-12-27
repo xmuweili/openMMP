@@ -275,7 +275,7 @@ site/  docs/
 | `POST /v1/batch` | SDK | SDK key |
 | `GET /v1/installs/{id}/attribution` | SDK | SDK key and install ID |
 | `DELETE /v1/installs/{id}` | SDK | SDK key and install ID |
-| `POST /v1/webhooks/revenuecat/{app}` | RevenueCat | Auth header, plus HMAC when enabled |
+| `POST /v1/webhooks/revenuecat/{app}` | RevenueCat | Its own key in the Authorization header |
 | `POST /v1/apple/skadnetwork`, `/v1/apple/adattributionkit` | Edge Worker | Apple's signature |
 | `POST /v1/web` | Web script | SDK key, in the body |
 | `GET /r/{app}` | Short links | None; leads only to the app's own store page |

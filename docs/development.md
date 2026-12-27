@@ -62,7 +62,7 @@ A `meta_referrer` with a null `referrer` means Meta's apps were asked and know o
 
 `GET /v1/installs/{id}/attribution` returns the receipt, or 202 while it is being decided. `DELETE /v1/installs/{id}` removes the install and everything linked to it. Revenue records stay, without the link.
 
-Tracking a website is covered in [web.md](web.md).
+Tracking a website is covered in [web.md](web.md), purchases in [revenue.md](revenue.md).
 
 ## Not there yet
 
